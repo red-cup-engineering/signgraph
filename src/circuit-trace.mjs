@@ -5,6 +5,9 @@ import {
   normalizeCircuitAssembly, normalizeHierarchicalCircuit, verifyCircuitAssembly,
 } from "./hierarchical-circuit.mjs";
 import { decodeRelationalValue, encodeRelationalValue, RELATIONAL_VALUE_TYPE } from "./relational-value.mjs";
+import {
+  ratAdd, ratIsZero, ratMultiply, ratNegate, rationalOfBigInts, ratZero,
+} from "@red-cup-engineering/metrologic/number/exact-number";
 import { validateFour } from "@red-cup-engineering/metrologic/four";
 
 export const CIRCUIT_TRACE_PROFILE = "org.emsenn.sen.hierarchical-circuit-trace.v6";
@@ -27,16 +30,12 @@ function signedInteger(value, code = "malformed-request") {
   return BigInt(value);
 }
 function nonnegativeInteger(value) { const number = signedInteger(value); if (number < 0n) fail("malformed-request", "irreversible and price magnitudes must be nonnegative"); return number; }
-function gcd(left, right) { let a = left < 0n ? -left : left, b = right < 0n ? -right : right; while (b !== 0n) [a, b] = [b, a % b]; return a; }
 function rational(value) {
   if (!Array.isArray(value) || value.length !== 2) fail("malformed-request", "rational must be [numerator, denominator]");
-  let numerator = signedInteger(value[0]), denominator = signedInteger(value[1]);
+  const numerator = signedInteger(value[0]), denominator = signedInteger(value[1]);
   if (denominator <= 0n) fail("malformed-request", "rational denominator must be positive");
-  const divisor = gcd(numerator, denominator); return [numerator / divisor, denominator / divisor];
+  return rationalOfBigInts(numerator, denominator);
 }
-function addRational([an, ad], [bn, bd]) { const numerator = an * bd + bn * ad, denominator = ad * bd, divisor = gcd(numerator, denominator); return [numerator / divisor, denominator / divisor]; }
-function multiplyRational([an, ad], [bn, bd], orientation) { const numerator = an * bn * BigInt(orientation), denominator = ad * bd, divisor = gcd(numerator, denominator); return [numerator / divisor, denominator / divisor]; }
-function printRational([numerator, denominator]) { return [numerator.toString(), denominator.toString()]; }
 function mod4(value) { const residue = value % 4; return residue < 0 ? residue + 4 : residue; }
 function vector(value) {
   if (!Array.isArray(value) || value.length !== 2) fail("malformed-request", "translation must be a pair of canonical signed integer strings");
@@ -148,7 +147,7 @@ export function assayCircuitTrace(source, { fuel = 64 } = {}) {
   if (!Number.isInteger(fuel) || fuel < 1 || fuel > 64) fail("malformed-request", "fuel must be an integer from 1 through 64");
   if (request.trace.length > fuel) fail("fuel-exceeded", `trace has ${request.trace.length} seams but fuel is ${fuel}`);
   const verified = verifyCircuitAssembly(request.assembly, request.circuit, request.components), route = traceRoute(request, verified);
-  const identities = new Set(), chuMismatches = [], priceByUnit = new Map(); let holonomy = 0, economic = [0n, 1n], affine = { quarterTurns: 0, translation: [0n, 0n] }, frame = null;
+  const identities = new Set(), chuMismatches = [], priceByUnit = new Map(); let holonomy = 0, economic = ratZero, affine = { quarterTurns: 0, translation: [0n, 0n] }, frame = null;
   for (const { receipt } of route) {
     const identity = `${receipt.originatingSettlement}\u0000${receipt.receiptId}`;
     if (identities.has(identity)) fail("receipt-replay", `receipt ${receipt.receiptId} is duplicated in the trace denominator`);
@@ -164,7 +163,9 @@ export function assayCircuitTrace(source, { fuel = 64 } = {}) {
     aggregate.orientedPrice += BigInt(receipt.orientation) * price; aggregate.irreversibleMagnitude += irreversible;
     if (irreversible > 0n && price === 0n) aggregate.unpricedIrreversibleReceipts.push(receipt.receiptId);
     priceByUnit.set(unit, aggregate);
-    economic = addRational(economic, multiplyRational(rational(receipt.economicCurrentAffinity.current), rational(receipt.economicCurrentAffinity.affinity), receipt.orientation));
+    const { current, affinity } = receipt.economicCurrentAffinity;
+    const product = ratMultiply(rational(current), rational(affinity));
+    economic = ratAdd(economic, receipt.orientation === -1 ? ratNegate(product) : product);
   }
   const priceErasureResidue = [...priceByUnit].sort(([left], [right]) => left.localeCompare(right)).map(([unit, value]) => ({
     unit, orientedPrice: value.orientedPrice.toString(), irreversibleMagnitude: value.irreversibleMagnitude.toString(), unpricedIrreversibleReceipts: value.unpricedIrreversibleReceipts,
@@ -187,7 +188,7 @@ export function assayCircuitTrace(source, { fuel = 64 } = {}) {
       translationalHolonomy: { group: "Z^2", frame, vector: printVector(affine.translation), identity: affine.translation[0] === 0n && affine.translation[1] === 0n },
       affineHolonomy: { group: "C4-semidirect-Z^2", frame, quarterTurns: holonomy, translation: printVector(affine.translation), closed: holonomy === 0 && affine.translation[0] === 0n && affine.translation[1] === 0n },
       priceErasureResidue,
-      economicCurrentAffinity: { exactRational: printRational(economic), zero: economic[0] === 0n },
+      economicCurrentAffinity: { exactRational: [economic.num, economic.den], zero: ratIsZero(economic) },
     },
     receiptCount: route.length, fuelUsed: route.length,
   };
