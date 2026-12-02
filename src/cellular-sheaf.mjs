@@ -23,8 +23,10 @@ import {
   canonicalCarrier, coincidenceKey, coincides,
 } from "@red-cup-engineering/semiotic-content-address-system";
 import { isExactEntry, ratPairOfEntry, ratRank, ratSolve } from "@red-cup-engineering/metrologic/number/rational-matrix";
-import { rationalToFiniteNumber } from "@red-cup-engineering/metrologic/number/exact-number";
-import { rationalOfBigInts } from "@red-cup-engineering/metrologic/number/exact-number";
+import {
+  magnitude, numerator, ratCompare, ratMultiply, ratOne, ratSubtract, ratZero,
+  rationalOfBigInts, rationalToFiniteNumber,
+} from "@red-cup-engineering/metrologic/number/exact-number";
 import { rankVanishing } from "./cohomology.mjs";
 
 const freezeMatrix = (matrix) => Object.freeze(matrix.map((row) => Object.freeze([...row])));
@@ -1427,17 +1429,24 @@ export function solveNormal(sheaf, rhs, options = {}) {
 
 // — rigid bodies joined by bars, pins and hinges —
 
-const gcdBigInt = (a, b) => { a = a < 0n ? -a : a; b = b < 0n ? -b : b; while (b !== 0n) [a, b] = [b, a % b]; return a; };
-const qReduce = ([n, d]) => { const g = gcdBigInt(n, d) || 1n; return d < 0n ? [-n / g, -d / g] : [n / g, d / g]; };
-/** The two arithmetics a body-bar sheaf is built in: exact ℚ (pairs of BigInt) and host doubles. */
+/** The two arithmetics a body-bar sheaf is built in: exact ℚ and host doubles. */
 const EXACT = {
-  of: (e) => ratPairOfEntry(e), zero: [0n, 1n], one: [1n, 1n],
-  add: ([a, b], [c, d]) => qReduce([a * d + c * b, b * d]), sub: ([a, b], [c, d]) => qReduce([a * d - c * b, b * d]),
-  mul: ([a, b], [c, d]) => qReduce([a * c, b * d]), abs: ([a, b]) => [a < 0n ? -a : a, b],
-  less: ([a, b], [c, d]) => a * d < c * b, out: ([n, d]) => `${n}/${d}`,
+  of: (entry) => {
+    const [num, den] = ratPairOfEntry(entry);
+    // Keep the pair's denominator sign at admission. A caller-supplied
+    // carrier's sign participates in the legacy hinge basis selection.
+    return { kind: "exactNumber.rational", num: String(num), den: String(den) };
+  },
+  zero: ratZero,
+  one: ratOne,
+  sub: ratSubtract,
+  mul: ratMultiply,
+  abs: (value) => ({ ...value, num: magnitude(numerator(value)).value }),
+  less: (left, right) => ratCompare(left, right) < 0,
+  out: ({ num, den }) => `${num}/${den}`,
 };
 const FLOAT = {
-  of: (e) => numberOfEntry(e), zero: 0, one: 1, add: (a, b) => a + b, sub: (a, b) => a - b, mul: (a, b) => a * b, abs: Math.abs,
+  of: (e) => numberOfEntry(e), zero: 0, one: 1, sub: (a, b) => a - b, mul: (a, b) => a * b, abs: Math.abs,
   less: (a, b) => a < b, out: (x) => x,
 };
 const cross3 = (F, a, b) => [F.sub(F.mul(a[1], b[2]), F.mul(a[2], b[1])), F.sub(F.mul(a[2], b[0]), F.mul(a[0], b[2])), F.sub(F.mul(a[0], b[1]), F.mul(a[1], b[0]))];
