@@ -5,6 +5,7 @@
  * Quot.sound is the proof transport for a proved equivalence, not an
  * automatically charged thermodynamic event.
  */
+import { isRecord } from "@red-cup-engineering/signcell/values";
 import {
   utterance, isUtterance, formalBoundaryOfUtterance, markRoleIncidenceOfUtterance,
   traceOfArticulating, reattendArticulating, compareImmediateArticulating,
@@ -37,7 +38,7 @@ const position=(value,n)=>{
     throw new TypeError("an identification endpoint is [index, token|claim]");
   return 2*validIndex(value[0],n,"identification")+(value[1]==="claim"?1:0);
 };
-const keys=(value,list)=>value&&typeof value==="object"&&!Array.isArray(value)&&
+const keys=(value,list)=>isRecord(value)&&
   Object.keys(value).sort().join("|")===list.join("|");
 
 /**
@@ -52,7 +53,7 @@ const keys=(value,list)=>value&&typeof value==="object"&&!Array.isArray(value)&&
  * This model never tests opaque Mark payload identity as an equivalence law.
  */
 export function glueMarkUtteranceCells(raw) {
-  if(!raw||typeof raw!=="object"||Array.isArray(raw)||
+  if(!isRecord(raw)||
      Object.keys(raw).some(k=>!["utterances","identifications","faces"].includes(k)))
     throw new TypeError("Mark gluing requires a source/cell presentation");
   const items=raw.utterances,ids=raw.identifications??[],faces=raw.faces??[];
@@ -160,7 +161,7 @@ export function glueMarkUtteranceCells(raw) {
  * witness. This function cannot call Quot.sound or authenticate a witness.
  */
 export function glueAdjudicatedMarkUtteranceCells(raw) {
-  if(!raw||typeof raw!=="object"||Array.isArray(raw)||
+  if(!isRecord(raw)||
     Object.keys(raw).some(k=>!["utterances","identifications","faces"].includes(k))||
     !Array.isArray(raw.identifications))
     throw new TypeError("adjudicated Mark gluing requires a finite source and identification judgments");
@@ -171,7 +172,7 @@ export function glueAdjudicatedMarkUtteranceCells(raw) {
     throw error;
   }
   const examined=raw.identifications.map((item,index)=>{
-    if(!item||typeof item!=="object"||Array.isArray(item)||
+    if(!isRecord(item)||
        Object.keys(item).sort().join("|")!=="judgment|left|right")
       throw new TypeError("adjudicated gluing requires left, right and original source judgment");
     const left=item.left,right=item.right;
@@ -216,7 +217,7 @@ export function glueAdjudicatedMarkUtteranceCells(raw) {
  * proof. A phase's Articulating tower depth is not the graph gradient.
  */
 export function gradientOfGluedMarkCells(input) {
-  if(!input||typeof input!=="object"||Array.isArray(input)||
+  if(!isRecord(input)||
      Object.keys(input).some(k=>!["utterances","identifications","faces","potentials"].includes(k)))
     throw new TypeError("Mark gradient requires a finite generated cell presentation and scalar potential");
   const {potentials}=input;
@@ -273,7 +274,7 @@ export function gradientOfGluedMarkCells(input) {
  * actual cell dimensions, higher attaching maps and justified quotienting.
  */
 export function assembleMarkWallCellIncidence(raw){
-  if(!raw||typeof raw!=="object"||Array.isArray(raw)||
+  if(!isRecord(raw)||
      Object.keys(raw).some(k=>!["utterances","attachments","faces"].includes(k)))
     throw new TypeError("two-sorted Mark incidence requires source Utterances, optional witnessed attachments and faces");
   const values=raw.utterances,attachments=raw.attachments??[],faces=raw.faces??[];
@@ -366,7 +367,7 @@ export function assembleMarkWallCellIncidence(raw){
  * metric gradient, aperiodic foam or microscopic Landauer reset.
  */
 export function unfoldArticulatingIncidenceTower(carrier,options={}){
-  if(!options||typeof options!=="object"||Array.isArray(options)||
+  if(!isRecord(options)||
      Object.keys(options).some(k=>k!=="maxLayers"))
     throw new TypeError("source tower admits only its finite maxLayers budget");
   const maxLayers=options.maxLayers??16;
@@ -505,7 +506,7 @@ export function unfoldArticulatingIncidenceTower(carrier,options={}){
  * invariants of two different mathematical projections.
  */
 export function generateHeadObservationGluing(raw) {
-  if(!raw||typeof raw!=="object"||Array.isArray(raw)||
+  if(!isRecord(raw)||
      Object.keys(raw).some(k=>!["articulating","steps"].includes(k))||
      !Object.hasOwn(raw,"articulating"))
     throw new TypeError("observational gluing requires only an original Articulating and optional re-attention steps");
@@ -990,7 +991,7 @@ export function readPerformedCellularCover(shadow, targetPointIndex, localPatche
   const targetSupport=subset(targetIds);
   const byIndex=new Map(target.entries.map(entry=>[String(entry.claimIndex),entry]));
   const owned=localPatches.map((patch,number)=>{
-    if(!patch||typeof patch!=="object"||Array.isArray(patch)||
+    if(!isRecord(patch)||
        Object.keys(patch).some(k=>!["pointIndex","coveredClaimIndices","selectedClaimIndices"].includes(k))||
        !Array.isArray(patch.coveredClaimIndices)||
        !Array.isArray(patch.selectedClaimIndices)||
@@ -1290,7 +1291,7 @@ export function assessPerformedBoundaryFactorization(shadow, requiredReadings) {
     throw new TypeError("boundary check requires one recipient classification for every original claim occurrence");
   const readings = new Array(entries.length);
   for (const supplied of requiredReadings) {
-    if (!supplied || typeof supplied !== "object" || Array.isArray(supplied) ||
+    if (!isRecord(supplied) ||
         Object.keys(supplied).sort().join(",") !== "claimIndex,requiredClass" ||
         !Number.isSafeInteger(supplied.claimIndex) ||
         supplied.claimIndex < 0 || supplied.claimIndex >= entries.length ||
