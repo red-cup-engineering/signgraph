@@ -10,6 +10,7 @@
  * amount of evidence returned. Never accept a named material, temperature,
  * gauge or source as a mathematical witness: that is outside these inputs.
  */
+import { isRecord } from "@red-cup-engineering/signcell/values";
 import {
   cellular2Complex, cellular3Complex, burgersOfComplex, affineHolonomyOfComplex,
 } from "./cohomology.mjs";
@@ -34,7 +35,7 @@ export const LIMITS = Object.freeze({
  */
 function budgetOf(override) {
   if (override === undefined) return LIMITS;
-  if (!override || typeof override !== "object" || Array.isArray(override) ||
+  if (!isRecord(override) ||
       Object.keys(override).some(key => !Object.hasOwn(LIMITS, key)))
     throw new TypeError("SignGraph work budget has undeclared fields");
   const budget = Object.freeze({ ...LIMITS, ...override });
@@ -46,7 +47,7 @@ function budgetOf(override) {
 /** Bound structural work according to the selecting execution host. */
 function bounded(input, operation, workBudget) {
   const budget = budgetOf(workBudget);
-  if (!input || typeof input !== "object" || Array.isArray(input))
+  if (!isRecord(input))
     throw new TypeError("signgraph operation requires an input record");
   // The same size budget applies to direct MetroPlat and host calls,
   // not only the JSONL executable. Admit a bounded JSON carrier before
@@ -117,7 +118,7 @@ function bounded(input, operation, workBudget) {
  */
 function boundedArticulating(input, workBudget) {
   const budget = budgetOf(workBudget);
-  if(!input||typeof input!=="object"||Array.isArray(input)||
+  if(!isRecord(input)||
      Object.keys(input).some(k=>!["articulating","maxLayers"].includes(k))||
      !Object.hasOwn(input,"articulating"))
     throw new TypeError("Mark tower operation needs an original Articulating and optional maxLayers");
@@ -136,7 +137,7 @@ function boundedArticulating(input, workBudget) {
  * formal semantics.
  */
 function boundedHeadObservation(input, workBudget) {
-  if (!input || typeof input !== "object" || Array.isArray(input) ||
+  if (!isRecord(input) ||
       Object.keys(input).some(key => !["articulating", "steps"].includes(key)) ||
       !Object.hasOwn(input, "articulating"))
     throw new TypeError("source head quotient operation only admits Articulating plus bounded steps");
@@ -290,7 +291,7 @@ export const operations = Object.freeze({
       }),
     }),
     execute(input, { workBudget } = {}) {
-      if (!input || typeof input !== "object" || Array.isArray(input) ||
+      if (!isRecord(input) ||
           Object.keys(input).some(key => !["removedFaces", "retention", "edgeField"].includes(key)) ||
           !Object.hasOwn(input, "removedFaces") || !Object.hasOwn(input, "retention"))
         throw new TypeError("J26 puncture operation admits only removedFaces, retention and optional edgeField");
@@ -333,7 +334,7 @@ export const operations = Object.freeze({
         const byId = new Map();
         const allowed = new Set(edges.map(edge => edge.id));
         for (const entry of input.edgeField) {
-          if (!entry || typeof entry !== "object" || Array.isArray(entry) ||
+          if (!isRecord(entry) ||
               Object.keys(entry).some(key => key !== "edge" && key !== "vector") ||
               typeof entry.edge !== "string" || !allowed.has(entry.edge) ||
               byId.has(entry.edge) || !Object.hasOwn(entry, "vector"))
@@ -383,7 +384,7 @@ export const operations = Object.freeze({
       }),
     }),
     execute(input,{workBudget}={}){
-      if(!input||typeof input!=="object"||Array.isArray(input)||
+      if(!isRecord(input)||
          Object.keys(input).some(k=>!["articulating","steps","patches","sections"].includes(k))||
          !Array.isArray(input.patches)||input.patches.length<1||input.patches.length>8)
         throw new TypeError("performed kinematic sections need original Articulating and finite source patches");
@@ -422,7 +423,7 @@ export const operations = Object.freeze({
       }),
     }),
     execute(input,{workBudget}={}){
-      if(!input||typeof input!=="object"||Array.isArray(input)||
+      if(!isRecord(input)||
          Object.keys(input).some(k=>!["articulating","steps","targetPointIndex","patches"].includes(k))||
          !Number.isSafeInteger(input.targetPointIndex)||input.targetPointIndex<0||
          !Array.isArray(input.patches)||input.patches.length<1||input.patches.length>64)
@@ -450,7 +451,7 @@ export const operations = Object.freeze({
       }),
     }),
     execute(input, { workBudget } = {}) {
-      if (!input || typeof input !== "object" || Array.isArray(input) ||
+      if (!isRecord(input) ||
           Object.keys(input).some(key => !["articulating","steps","requiredReadings"].includes(key)))
         throw new TypeError("boundary factorization requires original Articulating, steps and recipient readings");
       if (new TextEncoder().encode(JSON.stringify(input)).length > budgetOf(workBudget).inputBytes)

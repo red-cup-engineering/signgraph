@@ -1,3 +1,5 @@
+import { isRecord } from "@red-cup-engineering/signcell/values";
+
 const assertRecords = (records, label) => {
   if (!Array.isArray(records)) throw new TypeError(`${label} records must be an array`);
   return records;
@@ -6,7 +8,7 @@ const observation = (subject, predicate, object, evidence, datum) => Object.free
 
 /** Project already-parsed Markdown frontmatter; parsing and filesystem I/O remain upstream. */
 export function markdownFrontmatterClaims(documents, { relations, predicateIds = {} } = {}) {
-  if (relations === null || typeof relations !== "object" || Array.isArray(relations)) throw new TypeError("Markdown projection requires an explicit relations policy object");
+  if (!isRecord(relations)) throw new TypeError("Markdown projection requires an explicit relations policy object");
   if (predicateIds === null || typeof predicateIds !== "object" ||
       ![Object.prototype, null].includes(Object.getPrototypeOf(predicateIds))) {
     throw new TypeError("Markdown predicate identities must be a record");
