@@ -9,6 +9,7 @@
  * with the posited one. The sheaf is a valuation taken as the global section.
  */
 import { cell, cellAt, cellSet, mergeCellSets, triple, tripleKey } from "@red-cup-engineering/signcell";
+import { readSourceRecord } from "@red-cup-engineering/semiotic-content-address-system";
 import { knowledgeLeq } from "@red-cup-engineering/signchain/bilattice";
 import { freeSite, site as siteOf } from "./site.mjs";
 
@@ -74,4 +75,7 @@ export const sheafOfValuation = (section) => Object.freeze({ kind: "signgraph.sh
 export const presentPresheaf = (presheaf) => Object.freeze({ kind: "signgraph.presheaf", cells: presheaf.site.cells, specializations: presheaf.site.specializations, valuation: presheaf.traces[0] });
 
 /** The presheaf back from its presentation. */
-export const freePresheaf = (presentation) => posit(freeSite(presentation), presentation.valuation);
+export function freePresheaf(presentation) {
+  const source = readSourceRecord(presentation, "signgraph presheaf presentation");
+  return posit(freeSite(source), source.valuation);
+}
