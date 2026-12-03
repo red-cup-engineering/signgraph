@@ -260,16 +260,16 @@ function indexProofEdges(atoms, base) {
     return Object.freeze({ root, ...(key !== termKey(root) ? { rootKey: key } : {}), steps: Object.freeze([]) });
   }
 
-  function locate(term) {
+  function locations(term) {
     const key = termKey(term);
-    if (!siteBase) return { key };
+    if (!siteBase) return [{ key }];
     const opaque = opaqueTermKey(term);
     const candidates = [];
     if (sorts.get(key)?.has("cell")) candidates.push({ key, sort: "cell" });
     for (const sort of sorts.get(opaque) ?? []) {
       if (sort !== "cell") candidates.push({ key: opaque, sort });
     }
-    return candidates.length > 1 ? null : candidates[0] ?? { key };
+    return candidates.length > 0 ? candidates : [{ key }];
   }
 
   function route(root, target) {
@@ -278,17 +278,26 @@ function indexProofEdges(atoms, base) {
       const identity = identityRoute(root, target);
       if (identity !== null) return identity;
     }
-    const start = locate(root), end = locate(target);
-    if (!start || !end) return null;
-    const { key: rootKey } = start, { key: targetKey } = end;
-    if (!rootKey.isWellFormed() || !targetKey.isWellFormed() ||
-        conflictsWithSource(rootKey, root) || conflictsWithSource(targetKey, target) ||
-        (rootKey === targetKey && isLiteralTerm(root) !== isLiteralTerm(target))) return null;
-    const from = graphNode(rootKey, start.sort), to = graphNode(targetKey, end.sort);
-    if (siteBase && from === to) return null;
-    const index = from === to ? null : readTopology();
-    const path = index ? shortestEdges(index, from, distances(index.reverse, to)) : [];
-    if (path === null) return null;
+    const starts = locations(root).filter(({ key }) => key.isWellFormed() && !conflictsWithSource(key, root));
+    const ends = locations(target).filter(({ key }) => key.isWellFormed() && !conflictsWithSource(key, target));
+    let best;
+    for (const end of ends) {
+      const to = graphNode(end.key, end.sort);
+      let distance;
+      for (const start of starts) {
+        const from = graphNode(start.key, start.sort);
+        if (start.key === end.key && isLiteralTerm(root) !== isLiteralTerm(target)) continue;
+        if (siteBase && from === to) continue;
+        if (from !== to) distance ??= distances(readTopology().reverse, to);
+        const path = from === to ? [] : shortestEdges(readTopology(), from, distance);
+        if (path === null) continue;
+        const key = JSON.stringify(path.map(edge => edge.key));
+        if (!best || path.length < best.path.length || (path.length === best.path.length && key < best.key))
+          best = { key, path, rootKey: start.key };
+      }
+    }
+    if (!best) return null;
+    const { path, rootKey } = best;
     return Object.freeze({
       root,
       ...(siteBase && rootKey !== termKey(root) ? { rootKey } : {}),
@@ -304,8 +313,6 @@ function indexProofEdges(atoms, base) {
     if (ambiguous) return refused("ambiguous structured/literal term identity");
     if (siteBase && parsed.steps.length === 0)
       return identityAt(parsed.rootKey) === null ? refused("native site identity requires one declared endpoint sort") : accepted;
-    if (siteBase && (sorts.get(parsed.rootKey)?.size > 1 || sorts.get(targetKeyOf(parsed))?.size > 1))
-      return refused("ambiguous native site path endpoint sort");
     let current = parsed.rootKey;
     let priorSort;
     for (const { kind, nodeKey } of parsed.steps) {
