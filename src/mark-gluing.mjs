@@ -11,6 +11,7 @@ import {
   traceOfArticulating, reattendArticulating, compareImmediateArticulating,
 } from "@red-cup-engineering/signcell";
 import { cellular2Complex } from "./cohomology.mjs";
+import { fromInts, matmul, toInt } from "@red-cup-engineering/metrologic/number/exact-number";
 import { createGraph, observedTwoStepPaths } from "@red-cup-engineering/metrologic/models/graphs/directed-multigraph";
 import { kinematicDiamondSpaceOf } from "@red-cup-engineering/metrologic/articulation/predicating/positing/settling/analysis/causal";
 import { subset, meet, join, le } from "@red-cup-engineering/metrologic/sheaf/topology/d-frame";
@@ -229,15 +230,18 @@ export function gradientOfGluedMarkCells(input) {
   if(!Array.isArray(potentials)||potentials.length!==glued.topology.vertices.length||
      !potentials.every(Number.isSafeInteger))
     throw new TypeError("Mark gradient requires one bounded integer scalar per generated quotient vertex");
-  const readable=n=>{
-    if(n>BigInt(Number.MAX_SAFE_INTEGER)||n<BigInt(Number.MIN_SAFE_INTEGER))
+  const readable=([entry])=>{
+    try {
+      return toInt(entry);
+    } catch(error) {
+      if(!(error instanceof RangeError)) throw error;
       throw new RangeError("an exact Mark-gradient value exceeds the safe integer boundary");
-    return Number(n);
+    }
   };
-  const gradient=glued.topology.boundaryZero.map(row=>readable(
-    row.reduce((sum,coefficient,j)=>sum+BigInt(coefficient)*BigInt(potentials[j]),0n)));
-  const faceCirculation=glued.topology.boundaryOne.map(row=>readable(
-    row.reduce((sum,coefficient,j)=>sum+BigInt(coefficient)*BigInt(gradient[j]),0n)));
+  const potentialColumn=fromInts(potentials.map(value=>[value]));
+  const exactGradient=matmul(fromInts(glued.topology.boundaryZero),potentialColumn);
+  const gradient=exactGradient.map(readable);
+  const faceCirculation=matmul(fromInts(glued.topology.boundaryOne),exactGradient).map(readable);
   if(faceCirculation.some(x=>x!==0))
     throw new TypeError("source-derived Mark complex contradicts d1 d0 = 0");
   return freeze({
