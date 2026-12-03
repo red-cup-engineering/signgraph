@@ -41,6 +41,8 @@ receipts and precedence constraints. See the [Port receiver tests](test/ports.te
 Use `createProofPathIndex` from `@red-cup-engineering/signgraph/proof-path`
 to receive a finite generator structure once. The reader holds an immutable
 snapshot and discovers a canonical shortest proof with `prove(root, target)`.
+A native site's base supplies generators through `atomsOfStructure(site.base)`.
+Its converse and projection steps use the original SignCell addresses.
 A separate reader over the same generator structure can `walk(path)` or
 `proofAddress(path)` to verify the hops and reproduce the v1 address.
 When a structured endpoint and a literal share the same path key, the reader

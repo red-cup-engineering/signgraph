@@ -197,14 +197,17 @@ export function unrelatedPairs(value) {
   return Object.freeze({ kind: "signgraph.unrelatedPairs", edges: Object.freeze(edges) });
 }
 
-// Preserve rule names already committed in derivation witnesses. Exact
-// integers outside JSON's safe range need an address of the original tuple.
+// Preserve names for JSON coordinates. Byte strings and exact integers
+// outside JSON's safe range need an address of the original tuple.
 function specializationRuleName(lane, coordinates) {
   let needsAddress = false;
   const legacy = JSON.stringify(coordinates, (_key, term) => {
-    if (typeof term !== "bigint") return term;
-    const numeric = Number(term);
-    if (Number.isSafeInteger(numeric)) return numeric;
+    if (typeof term === "bigint") {
+      const numeric = Number(term);
+      if (Number.isSafeInteger(numeric)) return numeric;
+    } else if (!(term instanceof Uint8Array)) {
+      return term;
+    }
     needsAddress = true;
     return null;
   });

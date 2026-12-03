@@ -1,8 +1,8 @@
 import {
-  exactCarrier, semanticId, utf8Bytes,
+  exactCarrier, readSourceArray, readSourceRecord, semanticId, utf8Bytes,
 } from "@red-cup-engineering/semiotic-content-address-system";
 import {
-  address, hasTriple, cell, converse,
+  address, hasTriple, admitTriple, cell, converse,
 } from "@red-cup-engineering/signcell";
 import {
   createGraph, distances,
@@ -13,7 +13,17 @@ import {
 const EDGE_TYPES = Object.freeze(["specialization", "converse", "subject-projection", "object-projection"]);
 
 const isLiteralTerm = term => typeof term === "string";
-const termKey = term => isLiteralTerm(term) ? term.normalize("NFC") : hasTriple(term) ? address(term) : semanticId(term);
+function termKey(term) {
+  if (isLiteralTerm(term)) return term.normalize("NFC");
+  if (hasTriple(term)) {
+    try {
+      return address(admitTriple(term));
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+    }
+  }
+  return semanticId(term);
+}
 const cellOf = (subject, predicate, object) => cell(subject, predicate, object);
 
 const byteDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
@@ -64,6 +74,35 @@ const canonicalEdgeKey = (from, kind, to) => edgeKey(from, EDGE_TYPES.indexOf(ki
 
 const atom = (subject, predicate, object) => Object.freeze({ subject, predicate, object });
 
+const siteFields = Object.freeze({
+  specialization: "specialization",
+  converse: "converse",
+  "subject-projection": "subjectProjection",
+  "object-projection": "objectProjection",
+});
+
+function siteCell(tuple) {
+  const coordinates = readSourceArray(tuple, "site generator cell", 3);
+  if (coordinates.length !== 3) throw new TypeError("site generator cell requires three coordinates");
+  const [subject, predicate, object] = coordinates;
+  return admitTriple({ subject, predicate, object });
+}
+
+function atomsOfSiteBase(base) {
+  return exactCarrier(EDGE_TYPES.flatMap(kind =>
+    readSourceArray(base[siteFields[kind]], `site ${kind} generators`).map(edge => {
+      const source = readSourceRecord(edge, `site ${kind} generator`);
+      if (!Object.hasOwn(source, "domain") || !Object.hasOwn(source, "codomain"))
+        throw new TypeError(`site ${kind} generator requires domain and codomain`);
+      const { domain, codomain } = source;
+      return atom(
+        kind === "specialization" ? domain : siteCell(domain),
+        kind,
+        kind === "converse" ? siteCell(codomain) : codomain,
+      );
+    })));
+}
+
 /** Project cell transformations to graph edges. Specialization points from general to specific. */
 function structureOf(cells, { specializationPredicate } = {}) {
   const specialization = termKey(specializationPredicate ?? "is-a");
@@ -85,6 +124,8 @@ function structureOf(cells, { specializationPredicate } = {}) {
 }
 
 function atomsOfStructure(structure) {
+  if (Object.getOwnPropertyDescriptor(structure, "kind")?.value === "signgraph.base")
+    return atomsOfSiteBase(readSourceRecord(structure, "proof path structure"));
   const edges = [];
   for (const kind of EDGE_TYPES) {
     if (!Array.isArray(structure[kind])) continue;
