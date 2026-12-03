@@ -41,8 +41,11 @@ receipts and precedence constraints. See the [Port receiver tests](test/ports.te
 Use `createProofPathIndex` from `@red-cup-engineering/signgraph/proof-path`
 to receive a finite generator structure once. The reader holds an immutable
 snapshot and discovers a canonical shortest proof with `prove(root, target)`.
-A native site's base supplies generators through `atomsOfStructure(site.base)`.
-Its converse and projection steps use the original SignCell addresses.
+A native site's base supplies generators directly to
+`createProofPathIndex(site.base)`. Its converse and projection steps use the
+original SignCell addresses. An empty path is an identity proof only when the
+base declares the endpoint through an object or a generator at one sort. The
+identity address commits to that endpoint's sort and representation.
 A separate reader over the same generator structure can `walk(path)` or
 `proofAddress(path)` to verify the hops and reproduce the v1 address.
 When a structured endpoint and a literal share the same path key, the reader

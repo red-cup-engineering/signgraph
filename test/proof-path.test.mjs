@@ -86,6 +86,33 @@ test("a native proof cannot use a projection's entity as a specialization predic
   assert(!native.closure().some(edge => edge.object === "grain" && Array.isArray(edge.predicate)));
 });
 
+test("native identity replay requires a declared and unambiguous endpoint", () => {
+  const source = cellOf("oak", "touches", "wood");
+  const native = createProofPathIndex(site([source]).base);
+  for (const term of [source, "oak", "touches"]) {
+    const proof = native.prove(term, term);
+    assert.equal(proof.ok, true);
+    assert.deepEqual(proof.generators, []);
+    assert.equal(native.proofAddress(proof.path), proof.address);
+    assert.equal(createProofPathIndex(site([]).base).proofAddress(proof.path), null);
+  }
+  assert.equal(native.prove("undeclared", "undeclared").ok, false);
+  assert.equal(native.proofAddress("undeclared"), null);
+  // The same written path has an identity at two different sorts in this site.
+  const ambiguous = createProofPathIndex(site([source, cellOf("oak", "wood", "leaf")]).base);
+  assert.equal(ambiguous.prove("wood", "wood").ok, false);
+  assert.equal(ambiguous.proofAddress("wood"), null);
+  assert.equal(ambiguous.prove(source, "wood").ok, true);
+});
+
+test("a specialization generator supplies identities for its predicate endpoints", () => {
+  const context = site([], [specializationMorphism("species", "genus")]);
+  const index = createProofPathIndex(context.base);
+  assert.equal(index.prove("genus", "species").ok, true);
+  assert.equal(index.prove("genus", "genus").ok, true);
+  assert.equal(index.prove("species", "species").ok, true);
+});
+
 test("a triple-shaped entity cannot act as the original SignCell after projection", () => {
   const native = cellOf("a", "p", "b");
   const entity = { subject: "a", predicate: "p", object: "b" };
