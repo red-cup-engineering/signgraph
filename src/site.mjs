@@ -21,7 +21,8 @@
  */
 import { admitTriple, cell, triple, tripleKey } from "@red-cup-engineering/signcell";
 import {
-  coincidenceKey, coincides, readSourceArray, readSourceRecord, retainedCarrier, semanticId,
+  assertInertCarrierSource, canonicalEqual, coincidenceKey, coincides, hasFields,
+  readSourceArray, readSourceRecord, retainedCarrier, semanticId,
 } from "@red-cup-engineering/semiotic-content-address-system";
 import { rule } from "@red-cup-engineering/signchain/rules";
 import { createGraph, reachable } from "@red-cup-engineering/metrologic/models/graphs/directed-multigraph";
@@ -89,6 +90,8 @@ export const entitiesOf = (cells) => uniqueBy(cells.flatMap((value) => [value.su
 /** The distinct predicate terms of a list of cells. */
 export const predicatesOf = (cells) => uniqueBy(cells.map((value) => value.predicate), coincidenceKey);
 
+const admittedSites = new WeakSet();
+
 function baseCategory(cells, entities, predicates, specializations) {
   const node = (value) => Object.freeze([value.subject, value.predicate, value.object]);
   return Object.freeze({
@@ -120,7 +123,9 @@ export function site(witnesses, specializations = []) {
   const cells = uniqueBy(originalCells, tripleKey);
   const morphisms = Object.freeze(originalMorphisms);
   const entities = entitiesOf(cells), predicates = predicatesOf(cells);
-  return Object.freeze({ kind: "signgraph.site", cells, entities, predicates, specializations: morphisms, base: baseCategory(cells, entities, predicates, morphisms) });
+  const value = retainedCarrier({ kind: "signgraph.site", cells, entities, predicates, specializations: morphisms, base: baseCategory(cells, entities, predicates, morphisms) });
+  admittedSites.add(value);
+  return value;
 }
 
 /** Every cell E × Π × E over the given entities and predicates. */
@@ -135,6 +140,16 @@ export const presentSite = (value) => Object.freeze({ kind: "signgraph.site", ce
 export function freeSite(generators) {
   const source = readSourceRecord(generators, "signgraph site generators");
   return site(source.cells, source.specializations);
+}
+
+/** Admit a complete native site by replaying its stored generators. */
+export function admitSite(input) {
+  if (admittedSites.has(input)) return input;
+  const source = readSourceRecord(input, "signgraph site");
+  const value = freeSite(source);
+  if (!hasFields(source, Object.keys(value)) || !canonicalEqual(value, assertInertCarrierSource(input)))
+    throw new TypeError("signgraph site: the original site differs from its native generators");
+  return value;
 }
 
 /** The base with its specialization relation transitively closed.
@@ -204,11 +219,17 @@ export function unrelatedPairs(value) {
 // outside JSON's safe range need an address of the original tuple.
 function specializationRuleName(lane, coordinates) {
   let needsAddress = false;
-  const legacy = JSON.stringify(coordinates, (_key, term) => {
+  const legacy = JSON.stringify(coordinates, function (key, term) {
+    // Buffer.toJSON runs before the replacer. Inspect the admitted source
+    // value so byte strings use the same name before and after CBOR replay.
+    if (this[key] instanceof Uint8Array) {
+      needsAddress = true;
+      return null;
+    }
     if (typeof term === "bigint") {
       const numeric = Number(term);
       if (Number.isSafeInteger(numeric)) return numeric;
-    } else if (!(term instanceof Uint8Array)) {
+    } else {
       return term;
     }
     needsAddress = true;
@@ -219,7 +240,8 @@ function specializationRuleName(lane, coordinates) {
 
 /** The rules by which a site's (closed) specializations transport evidence between its cells:
  *  for-evidence up from the specialized predicate to the general one, against-evidence down. */
-export function transportRules(value) {
+export function transportRules(input) {
+  const value = admitSite(input);
   const closed = closeSpecialization(value.base);
   // The site's cells indexed once: by triple key (is the general cell in the site?) and by predicate
   // (which cells does an edge's specialized predicate carry?), so the rules cost one pass per edge's
