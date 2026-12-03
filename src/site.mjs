@@ -21,7 +21,7 @@
  */
 import { admitTriple, cell, triple, tripleKey } from "@red-cup-engineering/signcell";
 import {
-  assertInertCarrierSource, canonicalEqual, coincidenceKey, coincides, hasFields,
+  assertInertCarrierSource, canonicalEqual, coincidenceKey, coincides, decodeCanonical, encodeCanonical, hasFields,
   readSourceArray, readSourceRecord, retainedCarrier, semanticId,
 } from "@red-cup-engineering/semiotic-content-address-system";
 import { rule } from "@red-cup-engineering/signchain/rules";
@@ -219,7 +219,11 @@ export function unrelatedPairs(value) {
 // outside JSON's safe range need an address of the original tuple.
 function specializationRuleName(lane, coordinates) {
   let needsAddress = false;
-  const legacy = JSON.stringify(coordinates, function (key, term) {
+  // A decoded record enumerates its members in canonical wire order.
+  // Apply that order to a live record without changing authored key text.
+  const ordered = coordinates.some(term => term !== null && typeof term === "object")
+    ? decodeCanonical(encodeCanonical(coordinates)) : coordinates;
+  const legacy = JSON.stringify(ordered, function (key, term) {
     // Buffer.toJSON runs before the replacer. Inspect the admitted source
     // value so byte strings use the same name before and after CBOR replay.
     if (this[key] instanceof Uint8Array) {

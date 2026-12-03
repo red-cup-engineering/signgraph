@@ -112,3 +112,18 @@ test("valuation order accounts for written readings as well as exact testimony",
   assert.equal(valuationLeqKnowledge([held, denied], [held]), false);
   assert.equal(valuationLeqKnowledge([held], [unknown], [cell("elsewhere", "specific", "target")]), true);
 });
+
+
+test("record insertion order does not change transport witnesses on replay", () => {
+  const subject = [{ long: 1, z: { two: 2, a: 3 }, a: 4 }];
+  const other = [{ a: 4, z: { a: 3, two: 2 }, long: 1 }];
+  const { rules, cells } = transport(subject, "specific");
+  const ordered = transport(other, "specific").rules;
+  const base = site(cells, [specializationMorphism("specific", "general")]);
+  const restored = transportRules(decodeCanonical(encodeCanonical(base)));
+
+  assert.equal(rules[0].name, 'specialization-for:[[{"a":4,"z":{"a":3,"two":2},"long":1}],"specific","general","target"]');
+  assert.deepEqual(encodeCanonical(ordered), encodeCanonical(rules));
+  assert.deepEqual(encodeCanonical(restored), encodeCanonical(rules));
+  assert.deepEqual(encodeCanonical(step(rules, cells)), encodeCanonical(step(restored, cells)));
+});
