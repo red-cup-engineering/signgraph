@@ -1,5 +1,5 @@
 import {
-  exactCarrier, readSourceArray, readSourceRecord, semanticId, utf8Bytes,
+  coincides, exactCarrier, readSourceArray, readSourceRecord, semanticId, utf8Bytes,
 } from "@red-cup-engineering/semiotic-content-address-system";
 import {
   address, hasTriple, admitTriple, cell, converse,
@@ -50,7 +50,11 @@ function decodeSegment(text) {
   return sanitizeSegment(decoded) === text ? decoded : null;
 }
 
-const render = ({ root, steps }) => [segment(root), ...steps.flatMap(({ kind, node }) => [kind, "library", segment(node)])].join("/");
+const render = ({ root, rootKey, steps }) => [
+  rootKey === undefined ? segment(root) : sanitizeSegment(rootKey),
+  ...steps.flatMap(({ kind, node, nodeKey }) =>
+    [kind, "library", nodeKey === undefined ? segment(node) : sanitizeSegment(nodeKey)]),
+].join("/");
 
 function parsePath(path) {
   if (typeof path !== "string") return null;
@@ -95,11 +99,13 @@ function atomsOfSiteBase(base) {
       if (!Object.hasOwn(source, "domain") || !Object.hasOwn(source, "codomain"))
         throw new TypeError(`site ${kind} generator requires domain and codomain`);
       const { domain, codomain } = source;
-      return atom(
-        kind === "specialization" ? domain : siteCell(domain),
-        kind,
-        kind === "converse" ? siteCell(codomain) : codomain,
-      );
+      if (kind === "specialization") return atom(domain, kind, codomain);
+      const from = siteCell(domain);
+      const to = kind === "converse" ? siteCell(codomain) : codomain;
+      const correct = kind === "converse" ? address(converse(from)) === address(to)
+        : coincides(kind === "subject-projection" ? from.subject : from.object, to);
+      if (!correct) throw new TypeError(`site ${kind} codomain differs from its SignCell coordinate`);
+      return atom(from, kind, to);
     })));
 }
 
@@ -116,15 +122,21 @@ function structureOf(cells, { specializationPredicate } = {}) {
       candidates = [atom(node, "converse", converse(node)), atom(node, "subject-projection", subject), atom(node, "object-projection", object)];
     }
     for (const edge of candidates) {
-      const key = canonicalEdgeKey(termKey(edge.subject), edge.predicate, termKey(edge.object));
+      const key = JSON.stringify([
+        termKey(edge.subject), isLiteralTerm(edge.subject),
+        edge.predicate, termKey(edge.object), isLiteralTerm(edge.object),
+      ]);
       if (!edges.has(key)) edges.set(key, edge);
     }
   }
   return Object.freeze([...edges.values()]);
 }
 
+const isSiteBase = structure => structure != null &&
+  Object.getOwnPropertyDescriptor(structure, "kind")?.value === "signgraph.base";
+
 function atomsOfStructure(structure) {
-  if (Object.getOwnPropertyDescriptor(structure, "kind")?.value === "signgraph.base")
+  if (isSiteBase(structure))
     return atomsOfSiteBase(readSourceRecord(structure, "proof path structure"));
   const edges = [];
   for (const kind of EDGE_TYPES) {
@@ -147,7 +159,7 @@ function structureAddressOf(original) {
 }
 
 function graphOf(original) {
-  const edges = original.map(({ from, kind, to }, data) => ({ from: `:${from}`, kind, to: `:${to}`, data }));
+  const edges = original.map(({ fromNode, kind, toNode }, data) => ({ from: fromNode, kind, to: toNode, data }));
   const graph = createGraph({ edges });
   const reverse = createGraph({ edges: edges.map(({ from, to }) => ({ from: to, to: from })) });
   return { graph, reverse, original };
@@ -177,22 +189,35 @@ const accepted = Object.freeze({ ok: true });
 const refused = reason => Object.freeze({ ok: false, reason });
 const noProof = Object.freeze({ ok: false, route: null, generators: Object.freeze([]), path: null, address: null });
 
-function indexProofEdges(atoms) {
-  const types = new Map(), edges = new Set(), canonical = new Map();
+const generatorSorts = kind => kind === "specialization" ? ["predicate", "predicate"]
+  : ["cell", kind === "converse" ? "cell" : "entity"];
+const graphNode = (key, sort = "") => `${sort}:${key}`;
+const opaqueTermKey = term => isLiteralTerm(term) ? termKey(term) : semanticId(term);
+const generatorTermKey = (term, sort) => sort === undefined || sort === "cell" ? termKey(term) : opaqueTermKey(term);
+
+function indexProofEdges(atoms, siteBase = false) {
+  const types = new Map(), sorts = new Map(), edges = new Set(), canonical = new Map();
   let ambiguous = false;
   for (const sourceAtom of atoms) {
     const { subject, predicate: kind, object } = sourceAtom;
     if (!EDGE_TYPES.includes(kind)) throw new TypeError(`unknown proof edge ${JSON.stringify(kind)}`);
-    const from = termKey(subject), to = termKey(object);
+    const [fromSort, toSort] = siteBase ? generatorSorts(kind) : [];
+    const from = generatorTermKey(subject, fromSort), to = generatorTermKey(object, toSort);
     if (!from.isWellFormed() || !to.isWellFormed()) throw new TypeError("proof path requires well-formed Unicode keys");
-    for (const [key, term] of [[from, subject], [to, object]]) {
+    for (const [key, term, sort] of [[from, subject, fromSort], [to, object, toSort]]) {
       const literal = isLiteralTerm(term);
       if (types.has(key) && types.get(key) !== literal) ambiguous = true;
       types.set(key, literal);
+      if (siteBase) {
+        if (!sorts.has(key)) sorts.set(key, new Set());
+        sorts.get(key).add(sort);
+      }
     }
     edges.add(edgeKey(from, kind, to));
     const key = canonicalEdgeKey(from, kind, to);
-    if (!canonical.has(key)) canonical.set(key, { from, kind, to, key, atom: sourceAtom });
+    if (!canonical.has(key)) canonical.set(key, {
+      from, kind, to, key, atom: sourceAtom, fromNode: graphNode(from, fromSort), toNode: graphNode(to, toSort),
+    });
   }
   const original = [...canonical.keys()].sort().map(key => canonical.get(key));
   let topology, structure;
@@ -201,18 +226,36 @@ function indexProofEdges(atoms) {
 
   const conflictsWithSource = (key, term) => types.has(key) && types.get(key) !== isLiteralTerm(term);
 
+  function locate(term) {
+    const key = termKey(term);
+    if (!siteBase) return { key };
+    const opaque = opaqueTermKey(term);
+    const candidates = [];
+    if (sorts.get(key)?.has("cell")) candidates.push({ key, sort: "cell" });
+    for (const sort of sorts.get(opaque) ?? []) {
+      if (sort !== "cell") candidates.push({ key: opaque, sort });
+    }
+    return candidates.length > 1 ? null : candidates[0] ?? { key };
+  }
+
   function route(root, target) {
-    const rootKey = termKey(root), targetKey = termKey(target);
-    if (ambiguous || !rootKey.isWellFormed() || !targetKey.isWellFormed() ||
+    if (ambiguous) return null;
+    const start = locate(root), end = locate(target);
+    if (!start || !end) return null;
+    const { key: rootKey } = start, { key: targetKey } = end;
+    if (!rootKey.isWellFormed() || !targetKey.isWellFormed() ||
         conflictsWithSource(rootKey, root) || conflictsWithSource(targetKey, target) ||
         (rootKey === targetKey && isLiteralTerm(root) !== isLiteralTerm(target))) return null;
-    const from = `:${rootKey}`, to = `:${targetKey}`;
+    const from = graphNode(rootKey, start.sort), to = graphNode(targetKey, end.sort);
     const index = from === to ? null : readTopology();
     const path = index ? shortestEdges(index, from, distances(index.reverse, to)) : [];
     if (path === null) return null;
     return Object.freeze({
       root,
-      steps: Object.freeze(path.map(({ kind, atom: { object } }) => Object.freeze({ kind, node: object }))),
+      ...(siteBase && rootKey !== termKey(root) ? { rootKey } : {}),
+      steps: Object.freeze(path.map(({ kind, to, atom: { object } }) => Object.freeze({
+        kind, node: object, ...(siteBase && to !== termKey(object) ? { nodeKey: to } : {}),
+      }))),
     });
   }
 
@@ -220,10 +263,19 @@ function indexProofEdges(atoms) {
     const parsed = parsePath(path);
     if (!parsed) return refused("malformed or noncanonical proof path");
     if (ambiguous) return refused("ambiguous structured/literal term identity");
+    if (siteBase && (sorts.get(parsed.rootKey)?.size > 1 || sorts.get(targetKeyOf(parsed))?.size > 1))
+      return refused("ambiguous native site path endpoint sort");
     let current = parsed.rootKey;
+    let priorSort;
     for (const { kind, nodeKey } of parsed.steps) {
       if (!edges.has(edgeKey(current, kind, nodeKey))) {
         return refused(`no ${kind} edge from ${current} to ${nodeKey}`);
+      }
+      if (siteBase) {
+        const [fromSort, toSort] = generatorSorts(kind);
+        if (priorSort !== undefined && fromSort !== priorSort)
+          return refused("native site generator sorts do not compose");
+        priorSort = toSort;
       }
       current = nodeKey;
     }
@@ -268,13 +320,14 @@ function indexProofEdges(atoms) {
 }
 
 /**
- * Receive a finite generator structure once for route discovery and address replay.
+ * Receive generator atoms or a native site base for route discovery and address replay.
  * The reader owns its source snapshot. Route discovery still performs a search
  * per target, while replay uses the admitted hops without searching the graph.
  */
-export function createProofPathIndex(atoms) {
-  const source = exactCarrier([...atoms]);
-  const index = indexProofEdges(source);
+export function createProofPathIndex(input) {
+  const native = isSiteBase(input);
+  const source = native ? atomsOfStructure(input) : exactCarrier([...input]);
+  const index = indexProofEdges(source, native);
   return Object.freeze({
     ...index,
     routeOf: (root, target) => index.routeOf(exactCarrier(root), exactCarrier(target)),
@@ -291,7 +344,9 @@ const walk = (atoms, path) => readProofEdges(atoms).walk(path);
 const proofAddress = (atoms, path) => readProofEdges(atoms).proofAddress(path);
 const prove = (atoms, root, target) => readProofEdges(atoms).prove(root, target);
 
-const pathOf = (structure, root, target) => prove(atomsOfStructure(structure), root, target).path;
+const pathOf = (structure, root, target) => (isSiteBase(structure)
+  ? createProofPathIndex(structure).prove(root, target)
+  : prove(atomsOfStructure(structure), root, target)).path;
 const pathOfStructure = pathOf;
 
 const split = text => String(text).split("/").filter(Boolean);
