@@ -50,11 +50,14 @@
     "@red-cup-engineering/signcell": "^0.18.1",
     "@red-cup-engineering/signchain": "^0.7.0 || 0.7.1-dev.0",
     "@red-cup-engineering/typed-content": "^0.1.0 || 0.1.1-dev.0",
-    "@red-cup-engineering/semiotic-content-address-system": "^0.1.8"
+    "@red-cup-engineering/semiotic-content-address-system": "^0.1.9"
   },
   "scripts": {
     "check:keratin": "node --check src/feather-graph.mjs && node --check src/cellular-sheaf.mjs && node --check src/keratin-graph.mjs"
   },
+  "receivingTests": [
+    "test/proof-path.test.mjs"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/red-cup-engineering/signgraph.git"

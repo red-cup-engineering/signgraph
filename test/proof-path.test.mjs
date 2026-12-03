@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  cellOf, closure, createProofPathIndex, proofAddress, prove, proves, routeOf, structureOf, termKey, walk,
+} from "@red-cup-engineering/signgraph/proof-path";
+
+const specialization = (subject, object) => ({ subject, predicate: "specialization", object });
+const hierarchy = structureOf([
+  cellOf("leaf", "is-a", "branch"),
+  cellOf("branch", "is-a", "form"),
+  cellOf("leaf", "is-a", "another"),
+  cellOf("another", "is-a", "form"),
+]);
+const expectedPath = "form/specialization/library/another/specialization/library/leaf";
+const expectedAddress = "ni:///sha-256;aMGcdtB_JyA7HUMgSxTO8PpIv-VcMxPCTNzUd7PQ5FU";
+
+test("a packed reader discovers and independently replays the established v1 address", () => {
+  const index = createProofPathIndex([...hierarchy.toReversed(), hierarchy[0]]);
+  const result = index.prove("form", "leaf");
+  assert.equal(result.path, expectedPath);
+  assert.equal(result.address, expectedAddress);
+  assert.deepEqual(index.routeOf("form", "leaf"), result.route);
+  assert.deepEqual(index.walk(expectedPath), { ok: true });
+  assert.equal(index.proofAddress(expectedPath), expectedAddress);
+  assert.deepEqual(prove(hierarchy, "form", "leaf"), result);
+  assert.equal(proofAddress(hierarchy, expectedPath), expectedAddress);
+  assert.equal(index.prove("leaf", "form").ok, false);
+  const alternatePath = "form/specialization/library/branch/specialization/library/leaf";
+  assert.equal(index.walk(alternatePath).ok, true);
+  assert.notEqual(index.proofAddress(alternatePath), expectedAddress);
+  const absentHop = "form/specialization/library/leaf";
+  assert.equal(index.walk(absentHop).ok, false);
+  assert.equal(index.proofAddress(absentHop), null);
+  assert.equal(index.walk("form/unknown/library/leaf").ok, false);
+  assert.equal(createProofPathIndex(hierarchy.slice(0, 2)).proofAddress(expectedPath), null);
+});
+
+test("cell-derived endpoint projection preserves the original SignCell address", () => {
+  const source = cellOf("café", "touches", "wood");
+  const index = createProofPathIndex(structureOf([source]));
+  const result = index.prove(source, "wood");
+  assert.deepEqual(result.generators, ["object-projection"]);
+  assert.equal(result.address, "ni:///sha-256;WdQcagUsTZfG_QZobtHdfGdC5NF5V9yecqR6YLbiIO0");
+  assert.equal(index.walk(result.path).ok, true);
+});
+
+test("an index receives a one-shot source and owns both its input and route readout", () => {
+  const leaf = { label: "original", bytes: new Uint8Array([1, 2]) };
+  const root = { label: "root" };
+  const edge = specialization(root, leaf);
+  const source = [edge];
+  const index = createProofPathIndex((function* () { yield* source; })());
+  const first = index.prove(root, leaf);
+  assert.equal(first.ok, true);
+  first.route.steps[0].node.bytes[0] = 99;
+  root.label = "mutated";
+  leaf.bytes[0] = 7;
+  edge.object = "replacement";
+  source.length = 0;
+  assert.equal(index.proofAddress(first.path), first.address);
+  const second = index.prove({ label: "root" }, { label: "original", bytes: new Uint8Array([1, 2]) });
+  assert.deepEqual(second, first);
+  assert.equal(index.prove(root, leaf).ok, false);
+});
+
+test("literal and structured aliases cannot earn a route or a replay address", () => {
+  const structured = { label: "node" };
+  const alias = termKey(structured);
+  const source = [specialization("root", structured)];
+  const good = createProofPathIndex(source).prove("root", structured);
+  assert.equal(good.ok, true);
+  assert.equal(routeOf(source, "root", alias), null);
+  assert.equal(proves([], structured, alias), false);
+
+  const collision = [...source, specialization("root", alias)];
+  const index = createProofPathIndex(collision);
+  assert.equal(index.routeOf("root", structured), null);
+  assert.equal(index.prove("root", structured).ok, false);
+  assert.deepEqual(index.walk(good.path), { ok: false, reason: "ambiguous structured/literal term identity" });
+  assert.equal(index.proofAddress(good.path), null);
+  assert.equal(walk(collision, good.path).ok, false);
+  assert.equal(proofAddress(collision, good.path), null);
+  assert.equal(prove(collision, "root", structured).ok, false);
+  assert.deepEqual(closure(collision), []);
+});
+
+test("closure retains nonempty cycles and deterministic generator order", () => {
+  const source = [specialization("a", "b"), specialization("b", "a")];
+  const result = createProofPathIndex(source).closure();
+  assert.deepEqual(result, closure(source));
+  assert.deepEqual(result.map(({ subject, predicate, object }) => [subject, predicate, object]), [
+    ["a", "specialization", "b"],
+    ["b", "specialization", "a"],
+    ["a", ["specialization", "specialization"], "a"],
+    ["b", ["specialization", "specialization"], "b"],
+  ]);
+});

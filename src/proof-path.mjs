@@ -1,5 +1,5 @@
 import {
-  semanticId, utf8Bytes,
+  exactCarrier, semanticId, utf8Bytes,
 } from "@red-cup-engineering/semiotic-content-address-system";
 import {
   address, hasTriple, cell, converse,
@@ -60,20 +60,7 @@ function parsePath(path) {
 const targetKeyOf = path => path.steps.at(-1)?.nodeKey ?? path.rootKey;
 
 const edgeKey = (from, kind, to) => JSON.stringify([from, kind, to]);
-const coordinates = ({ subject, predicate, object }) => [termKey(subject), predicate, termKey(object)];
-const sortKey = atom => {
-  const [from, kind, to] = coordinates(atom);
-  return edgeKey(from, EDGE_TYPES.indexOf(kind), to);
-};
-
-function canonicalEdges(atoms) {
-  const unique = new Map();
-  for (const atom of atoms) {
-    const key = sortKey(atom);
-    if (!unique.has(key)) unique.set(key, atom);
-  }
-  return [...unique.keys()].sort().map(key => unique.get(key));
-}
+const canonicalEdgeKey = (from, kind, to) => edgeKey(from, EDGE_TYPES.indexOf(kind), to);
 
 const atom = (subject, predicate, object) => Object.freeze({ subject, predicate, object });
 
@@ -90,7 +77,7 @@ function structureOf(cells, { specializationPredicate } = {}) {
       candidates = [atom(node, "converse", converse(node)), atom(node, "subject-projection", subject), atom(node, "object-projection", object)];
     }
     for (const edge of candidates) {
-      const key = sortKey(edge);
+      const key = canonicalEdgeKey(termKey(edge.subject), edge.predicate, termKey(edge.object));
       if (!edges.has(key)) edges.set(key, edge);
     }
   }
@@ -110,21 +97,16 @@ function atomsOfStructure(structure) {
   return Object.freeze(edges);
 }
 
-function structureAddress(atoms) {
-  const term = value => isLiteralTerm(value) ? termKey(value) : { address: termKey(value) };
-  const edges = canonicalEdges(atoms).map(({ subject, predicate, object }) => {
-    if (!EDGE_TYPES.includes(predicate)) throw new TypeError(`unknown proof edge ${JSON.stringify(predicate)}`);
-    return [term(subject), predicate, term(object)];
-  });
+function structureAddressOf(original) {
+  const term = (key, value) => isLiteralTerm(value) ? key : { address: key };
+  const edges = original.map(({ from, kind, to, atom: { subject, object } }) => [
+    term(from, subject), kind, term(to, object),
+  ]);
   return semanticId({ kind: "semiotic-content.generator-structure", version: 1, edges });
 }
 
-function graphOf(atoms) {
-  const original = canonicalEdges(atoms);
-  const edges = original.map((entry, data) => {
-    const [from, kind, to] = coordinates(entry);
-    return { from: `:${from}`, kind, to: `:${to}`, data };
-  });
+function graphOf(original) {
+  const edges = original.map(({ from, kind, to }, data) => ({ from: `:${from}`, kind, to: `:${to}`, data }));
   const graph = createGraph({ edges });
   const reverse = createGraph({ edges: edges.map(({ from, to }) => ({ from: to, to: from })) });
   return { graph, reverse, original };
@@ -150,72 +132,123 @@ function shortestEdges({ graph, original }, start, distancesToEnd, requireEdge =
   return result;
 }
 
-function routeOf(atoms, root, target) {
-  const from = `:${termKey(root)}`, to = `:${termKey(target)}`;
-  const index = from === to ? null : graphOf(atoms);
-  const path = index ? shortestEdges(index, from, distances(index.reverse, to)) : [];
-  if (path === null) return null;
-  return Object.freeze({ root, steps: Object.freeze(path.map(({ predicate, object }) => Object.freeze({ kind: predicate, node: object }))) });
-}
+const accepted = Object.freeze({ ok: true });
+const refused = reason => Object.freeze({ ok: false, reason });
+const noProof = Object.freeze({ ok: false, route: null, generators: Object.freeze([]), path: null, address: null });
 
-function closure(atoms) {
-  const index = graphOf(atoms);
-  const paths = [];
-  for (const { id } of index.graph.nodes()) {
-    const distance = distances(index.reverse, id);
-    for (const from of distance.keys()) {
-      const path = shortestEdges(index, from, distance, true);
-      if (path) paths.push({ path, key: JSON.stringify(path.map(sortKey)) });
-    }
-  }
-  paths.sort((left, right) => left.path.length - right.path.length ||
-    (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
-  return Object.freeze(paths.map(({ path }) => path.length === 1 ? path[0]
-    : atom(path[0].subject, Object.freeze(path.map(edge => edge.predicate)), path.at(-1).object)));
-}
-
-const proves = (atoms, root, target) => routeOf(atoms, root, target) !== null;
-
-function walk(atoms, path) {
-  const parsed = parsePath(path);
-  if (!parsed) return Object.freeze({ ok: false, reason: "malformed or noncanonical proof path" });
-  const types = new Map(), edges = new Set();
-  for (const edge of atoms) {
-    for (const term of [edge.subject, edge.object]) {
-      const key = termKey(term), literal = isLiteralTerm(term);
-      if (types.has(key) && types.get(key) !== literal) {
-        return Object.freeze({ ok: false, reason: "ambiguous structured/literal term identity" });
-      }
+function indexProofEdges(atoms) {
+  const types = new Map(), edges = new Set(), canonical = new Map();
+  let ambiguous = false;
+  for (const sourceAtom of atoms) {
+    const { subject, predicate: kind, object } = sourceAtom;
+    if (!EDGE_TYPES.includes(kind)) throw new TypeError(`unknown proof edge ${JSON.stringify(kind)}`);
+    const from = termKey(subject), to = termKey(object);
+    if (!from.isWellFormed() || !to.isWellFormed()) throw new TypeError("proof path requires well-formed Unicode keys");
+    for (const [key, term] of [[from, subject], [to, object]]) {
+      const literal = isLiteralTerm(term);
+      if (types.has(key) && types.get(key) !== literal) ambiguous = true;
       types.set(key, literal);
     }
-    edges.add(edgeKey(...coordinates(edge)));
+    edges.add(edgeKey(from, kind, to));
+    const key = canonicalEdgeKey(from, kind, to);
+    if (!canonical.has(key)) canonical.set(key, { from, kind, to, key, atom: sourceAtom });
   }
-  let current = parsed.rootKey;
-  for (const { kind, nodeKey } of parsed.steps) {
-    if (!edges.has(edgeKey(current, kind, nodeKey))) {
-      return Object.freeze({ ok: false, reason: `no ${kind} edge from ${current} to ${nodeKey}` });
+  const original = [...canonical.keys()].sort().map(key => canonical.get(key));
+  let topology, structure;
+  const readTopology = () => topology ??= graphOf(original);
+  const readStructureAddress = () => structure ??= structureAddressOf(original);
+
+  const conflictsWithSource = (key, term) => types.has(key) && types.get(key) !== isLiteralTerm(term);
+
+  function route(root, target) {
+    const rootKey = termKey(root), targetKey = termKey(target);
+    if (ambiguous || !rootKey.isWellFormed() || !targetKey.isWellFormed() ||
+        conflictsWithSource(rootKey, root) || conflictsWithSource(targetKey, target) ||
+        (rootKey === targetKey && isLiteralTerm(root) !== isLiteralTerm(target))) return null;
+    const from = `:${rootKey}`, to = `:${targetKey}`;
+    const index = from === to ? null : readTopology();
+    const path = index ? shortestEdges(index, from, distances(index.reverse, to)) : [];
+    if (path === null) return null;
+    return Object.freeze({
+      root,
+      steps: Object.freeze(path.map(({ kind, atom: { object } }) => Object.freeze({ kind, node: object }))),
+    });
+  }
+
+  function walkPath(path) {
+    const parsed = parsePath(path);
+    if (!parsed) return refused("malformed or noncanonical proof path");
+    if (ambiguous) return refused("ambiguous structured/literal term identity");
+    let current = parsed.rootKey;
+    for (const { kind, nodeKey } of parsed.steps) {
+      if (!edges.has(edgeKey(current, kind, nodeKey))) {
+        return refused(`no ${kind} edge from ${current} to ${nodeKey}`);
+      }
+      current = nodeKey;
     }
-    current = nodeKey;
+    return accepted;
   }
-  return Object.freeze({ ok: true });
+
+  function addressOfPath(path) {
+    if (!walkPath(path).ok) return null;
+    return semanticId({ kind: "semiotic-content.proof-path", version: 1, structure: readStructureAddress(), path });
+  }
+
+  function proveRoute(root, target) {
+    const found = route(root, target);
+    if (!found) return noProof;
+    const path = render(found), address = addressOfPath(path);
+    if (address === null) return noProof;
+    return Object.freeze({
+      ok: true, route: found, generators: Object.freeze(found.steps.map(step => step.kind)), path, address,
+    });
+  }
+
+  function readClosure() {
+    if (ambiguous) return Object.freeze([]);
+    const index = readTopology(), paths = [];
+    for (const { id } of index.graph.nodes()) {
+      const distance = distances(index.reverse, id);
+      for (const from of distance.keys()) {
+        const path = shortestEdges(index, from, distance, true);
+        if (path) paths.push({ path, key: JSON.stringify(path.map(edge => edge.key)) });
+      }
+    }
+    paths.sort((left, right) => left.path.length - right.path.length ||
+      (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
+    return Object.freeze(paths.map(({ path }) => path.length === 1 ? path[0].atom
+      : atom(path[0].atom.subject, Object.freeze(path.map(edge => edge.kind)), path.at(-1).atom.object)));
+  }
+
+  return {
+    routeOf: route, walk: walkPath, proofAddress: addressOfPath, prove: proveRoute,
+    closure: readClosure, structureAddress: readStructureAddress,
+  };
 }
 
-function proofAddress(atoms, path) {
-  const edges = Array.isArray(atoms) ? atoms : [...atoms];
-  return walk(edges, path).ok
-    ? semanticId({ kind: "semiotic-content.proof-path", version: 1, structure: structureAddress(edges), path })
-    : null;
+/**
+ * Receive a finite generator structure once for route discovery and address replay.
+ * The reader owns its source snapshot. Route discovery still performs a search
+ * per target, while replay uses the admitted hops without searching the graph.
+ */
+export function createProofPathIndex(atoms) {
+  const source = exactCarrier([...atoms]);
+  const index = indexProofEdges(source);
+  return Object.freeze({
+    ...index,
+    routeOf: (root, target) => index.routeOf(exactCarrier(root), exactCarrier(target)),
+    prove: (root, target) => index.prove(exactCarrier(root), exactCarrier(target)),
+  });
 }
 
-const noProof = Object.freeze({ ok: false, route: null, generators: Object.freeze([]), path: null, address: null });
-function prove(atoms, root, target) {
-  const edges = Array.isArray(atoms) ? atoms : [...atoms];
-  const route = routeOf(edges, root, target);
-  if (!route) return noProof;
-  const path = render(route);
-  const address = proofAddress(edges, path);
-  return Object.freeze({ ok: true, route, generators: Object.freeze(route.steps.map(step => step.kind)), path, address });
-}
+const readProofEdges = atoms => indexProofEdges(Array.isArray(atoms) ? atoms : [...atoms]);
+const routeOf = (atoms, root, target) => readProofEdges(atoms).routeOf(root, target);
+const structureAddress = atoms => readProofEdges(atoms).structureAddress();
+const closure = atoms => readProofEdges(atoms).closure();
+const proves = (atoms, root, target) => routeOf(atoms, root, target) !== null;
+const walk = (atoms, path) => readProofEdges(atoms).walk(path);
+const proofAddress = (atoms, path) => readProofEdges(atoms).proofAddress(path);
+const prove = (atoms, root, target) => readProofEdges(atoms).prove(root, target);
 
 const pathOf = (structure, root, target) => prove(atomsOfStructure(structure), root, target).path;
 const pathOfStructure = pathOf;

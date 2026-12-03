@@ -36,6 +36,17 @@ SignCell boundary, then supply its world to `recordPortDelivery`.
 `composePortGraphs` combines cuts on a shared Port with their original
 receipts and precedence constraints. See the [Port receiver tests](test/ports.test.mjs).
 
+## Replaying generator paths
+
+Use `createProofPathIndex` from `@red-cup-engineering/signgraph/proof-path`
+to receive a finite generator structure once. The reader holds an immutable
+snapshot and discovers a canonical shortest proof with `prove(root, target)`.
+A separate reader over the same generator structure can `walk(path)` or
+`proofAddress(path)` to verify the hops and reproduce the v1 address.
+When a structured endpoint and a literal share the same path key, the reader
+refuses the route and its replay. The
+[receiving tests](test/proof-path.test.mjs) cover both forms of refusal.
+
 ## Planning with an admitted graph
 
 - `/semantic-graph` checks endpoint types. `createSignGraphPredicateReader`
