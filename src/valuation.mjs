@@ -8,9 +8,10 @@
  * the presheaf settlement reads: the site with a trace of valuations, seeded
  * with the posited one. The sheaf is a valuation taken as the global section.
  */
-import { cell, cellAt, cellSet, mergeCellSets, triple, tripleKey } from "@red-cup-engineering/signcell";
+import { cell, cellAt, cellSet, knowledgeReading, mergeCellSets, tripleKey } from "@red-cup-engineering/signcell";
 import { readSourceRecord } from "@red-cup-engineering/semiotic-content-address-system";
 import { knowledgeLeq } from "@red-cup-engineering/signchain/bilattice";
+import { knowledgeLeqReading } from "@red-cup-engineering/metrologic/four";
 import { admitSite, freeSite, site as siteOf } from "./site.mjs";
 
 /** The cell a valuation carries at a triple: its telling there, or the triple told nothing. */
@@ -28,13 +29,24 @@ export const knowledgeLeastValuation = () => cellSet();
 /** Cellwise knowledge join of two valuations. */
 export const valuationKnowledgeJoin = mergeCellSets;
 
-/** Whether `left` is told no more than `right` at every listed triple (default: every cell of either). */
-export function valuationLeqKnowledge(left, right, cells = [...left, ...right].map(triple)) {
-  return cells.every((at) => knowledgeLeq(evidenceAt(left, at), evidenceAt(right, at)));
+function knowledgeBelow(left, right, cells = [...left, ...right]) {
+  return cells.every(at => {
+    const before = evidenceAt(left, at), after = evidenceAt(right, at);
+    return knowledgeLeqReading(knowledgeReading(before), knowledgeReading(after))
+      && knowledgeLeq(before, after);
+  });
 }
 
-/** Whether two valuations tell the same at every cell. */
-export const sameValuation = (left, right) => valuationLeqKnowledge(left, right) && valuationLeqKnowledge(right, left);
+/** Compare each admitted cell's FOUR reading and both exact witness lanes. */
+export function valuationLeqKnowledge(left, right, cells) {
+  return knowledgeBelow(cellSet(left), cellSet(right), cells);
+}
+
+/** Whether the valuations have the same readings and testimony at every cell. */
+export function sameValuation(left, right) {
+  const before = cellSet(left), after = cellSet(right);
+  return knowledgeBelow(before, after) && knowledgeBelow(after, before);
+}
 
 /** Posit a valuation over its site: the presheaf with the valuation as its first trace.
  *  Refuses a valuation carrying a cell outside the site. */

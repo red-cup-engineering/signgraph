@@ -3,7 +3,7 @@ import test from "node:test";
 import { cell, knowledgeReading } from "@red-cup-engineering/signcell";
 import { step } from "@red-cup-engineering/signchain/rules";
 import { admitSite, freeSite, presentSite, site, specializationMorphism, transportRules } from "@red-cup-engineering/signgraph/site";
-import { freePresheaf, posit, presentPresheaf } from "@red-cup-engineering/signgraph/valuation";
+import { freePresheaf, posit, presentPresheaf, sameValuation, valuationKnowledgeJoin, valuationLeqKnowledge } from "@red-cup-engineering/signgraph/valuation";
 import { decodeCanonical, encodeCanonical } from "@red-cup-engineering/semiotic-content-address-system";
 
 function transport(subject, specialized, general = "general") {
@@ -87,4 +87,28 @@ test("site transport and posit replay the original generators before reading der
   const lazy = { ...stored, base: { ...stored.base, get specialization() { calls++; return [relation]; } } };
   assert.throws(() => transportRules(lazy), /inert string-keyed data/);
   assert.equal(calls, 0);
+});
+
+
+test("valuation order accounts for written readings as well as exact testimony", () => {
+  const specific = (evidence = {}) => cell("oak", "specific", "target", evidence);
+  const unknown = specific({ for: ["retained"], value: "unknown" });
+  const held = specific({ for: ["retained"] });
+  const presumed = specific({ value: "held" });
+  const denied = specific({ value: "denied" });
+
+  assert.equal(valuationLeqKnowledge([unknown], [held]), true);
+  assert.equal(valuationLeqKnowledge([held], [unknown]), false);
+  assert.equal(sameValuation([unknown], [held]), false);
+  assert.equal(valuationLeqKnowledge([], [presumed]), true);
+  assert.equal(valuationLeqKnowledge([presumed], []), false);
+  assert.equal(sameValuation([specific()], []), true);
+  assert.equal(valuationLeqKnowledge([held], [presumed]), false);
+
+  const joined = valuationKnowledgeJoin([held], [denied]);
+  assert.equal(valuationLeqKnowledge([held], joined), true);
+  assert.equal(valuationLeqKnowledge([denied], joined), true);
+  assert.equal(sameValuation([held, denied], joined), true);
+  assert.equal(valuationLeqKnowledge([held, denied], [held]), false);
+  assert.equal(valuationLeqKnowledge([held], [unknown], [cell("elsewhere", "specific", "target")]), true);
 });
