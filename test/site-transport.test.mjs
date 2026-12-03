@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cell, knowledgeReading } from "@red-cup-engineering/signcell";
 import { step } from "@red-cup-engineering/signchain/rules";
-import { site, specializationMorphism, transportRules } from "@red-cup-engineering/signgraph/site";
+import { freeSite, presentSite, site, specializationMorphism, transportRules } from "@red-cup-engineering/signgraph/site";
+import { freePresheaf, posit, presentPresheaf } from "@red-cup-engineering/signgraph/valuation";
 
 function transport(subject, specialized, general = "general") {
   const narrow = cell(subject, specialized, "target", { for: ["sighting"] });
@@ -43,4 +44,19 @@ test("byte terms and their JSON-shaped records receive distinct transport names"
     byteRules.map(rule => rule.name),
   );
   assert.equal(recordRules[0].name, 'specialization-for:[{"data":{"0":1,"1":2}},"specialized","general","target"]');
+});
+
+test("stored sites and presheaves reconstruct only from inert generators", () => {
+  const observed = cell("subject", "predicate", "object", { for: ["observation"] });
+  const base = site([observed], [specializationMorphism("predicate", "general")]);
+  const presheaf = posit(base, [observed]);
+  assert.deepEqual(freeSite(presentSite(base)), base);
+  assert.deepEqual(freePresheaf(presentPresheaf(presheaf)), presheaf);
+
+  let reads = 0;
+  const cells = { get cells() { reads++; return base.cells; } };
+  const valuation = { ...presentSite(base), get valuation() { reads++; return [observed]; } };
+  assert.throws(() => freeSite(cells), /inert own data/);
+  assert.throws(() => freePresheaf(valuation), /inert own data/);
+  assert.equal(reads, 0);
 });
