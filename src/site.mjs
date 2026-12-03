@@ -21,7 +21,7 @@
  */
 import { admitTriple, cell, triple, tripleKey } from "@red-cup-engineering/signcell";
 import {
-  coincidenceKey, coincides, readSourceArray, readSourceRecord, retainedCarrier,
+  coincidenceKey, coincides, readSourceArray, readSourceRecord, retainedCarrier, semanticId,
 } from "@red-cup-engineering/semiotic-content-address-system";
 import { rule } from "@red-cup-engineering/signchain/rules";
 import { createGraph, reachable } from "@red-cup-engineering/metrologic/models/graphs/directed-multigraph";
@@ -197,6 +197,20 @@ export function unrelatedPairs(value) {
   return Object.freeze({ kind: "signgraph.unrelatedPairs", edges: Object.freeze(edges) });
 }
 
+// Preserve rule names already committed in derivation witnesses. Exact
+// integers outside JSON's safe range need an address of the original tuple.
+function specializationRuleName(lane, coordinates) {
+  let needsAddress = false;
+  const legacy = JSON.stringify(coordinates, (_key, term) => {
+    if (typeof term !== "bigint") return term;
+    const numeric = Number(term);
+    if (Number.isSafeInteger(numeric)) return numeric;
+    needsAddress = true;
+    return null;
+  });
+  return `specialization-${lane}:${needsAddress ? semanticId(coordinates) : legacy}`;
+}
+
 /** The rules by which a site's (closed) specializations transport evidence between its cells:
  *  for-evidence up from the specialized predicate to the general one, against-evidence down. */
 export function transportRules(value) {
@@ -216,8 +230,8 @@ export function transportRules(value) {
     for (const at of byPredicate.get(coincidenceKey(edge.codomain)) ?? []) {
       const general = triple(cell(at.subject, edge.domain, at.object));
       if (!keys.has(tripleKey(general))) continue;
-      rules.push(rule(`specialization-for:${JSON.stringify([at.subject, edge.codomain, edge.domain, at.object])}`, [{ cell: at, atLeast: "potential" }], { cell: general, reading: "potential" }));
-      rules.push(rule(`specialization-against:${JSON.stringify([at.subject, edge.domain, edge.codomain, at.object])}`, [{ cell: general, atLeast: "active" }], { cell: at, reading: "active" }));
+      rules.push(rule(specializationRuleName("for", [at.subject, edge.codomain, edge.domain, at.object]), [{ cell: at, atLeast: "potential" }], { cell: general, reading: "potential" }));
+      rules.push(rule(specializationRuleName("against", [at.subject, edge.domain, edge.codomain, at.object]), [{ cell: general, atLeast: "active" }], { cell: at, reading: "active" }));
     }
   }
   return Object.freeze(rules);

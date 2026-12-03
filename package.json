@@ -56,7 +56,8 @@
     "check:keratin": "node --check src/feather-graph.mjs && node --check src/cellular-sheaf.mjs && node --check src/keratin-graph.mjs"
   },
   "receivingTests": [
-    "test/proof-path.test.mjs"
+    "test/proof-path.test.mjs",
+    "test/site-transport.test.mjs"
   ],
   "repository": {
     "type": "git",
