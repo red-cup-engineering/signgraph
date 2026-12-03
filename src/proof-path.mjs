@@ -195,8 +195,15 @@ const graphNode = (key, sort = "") => `${sort}:${key}`;
 const opaqueTermKey = term => isLiteralTerm(term) ? termKey(term) : semanticId(term);
 const generatorTermKey = (term, sort) => sort === undefined || sort === "cell" ? termKey(term) : opaqueTermKey(term);
 
-function indexProofEdges(atoms, siteBase = false) {
+function indexProofEdges(atoms, base) {
+  const siteBase = base !== undefined;
   const types = new Map(), sorts = new Map(), edges = new Set(), canonical = new Map();
+  const identities = new Map();
+  function addIdentity(key, term, sort) {
+    if (!identities.has(key)) identities.set(key, new Map());
+    const literal = isLiteralTerm(term);
+    identities.get(key).set(`${sort}:${literal}`, { sort, literal });
+  }
   let ambiguous = false;
   for (const sourceAtom of atoms) {
     const { subject, predicate: kind, object } = sourceAtom;
@@ -211,6 +218,7 @@ function indexProofEdges(atoms, siteBase = false) {
       if (siteBase) {
         if (!sorts.has(key)) sorts.set(key, new Set());
         sorts.get(key).add(sort);
+        addIdentity(key, term, sort);
       }
     }
     edges.add(edgeKey(from, kind, to));
@@ -219,12 +227,38 @@ function indexProofEdges(atoms, siteBase = false) {
       from, kind, to, key, atom: sourceAtom, fromNode: graphNode(from, fromSort), toNode: graphNode(to, toSort),
     });
   }
+  if (siteBase && Object.hasOwn(base, "objects")) {
+    for (const object of readSourceArray(base.objects, "site base objects")) {
+      const source = readSourceRecord(object, "site base object");
+      if ((source.sort !== "entity" && source.sort !== "predicate") || !Object.hasOwn(source, "term"))
+        throw new TypeError("site base object requires an entity or predicate sort and a term");
+      addIdentity(opaqueTermKey(source.term), source.term, source.sort);
+    }
+  }
   const original = [...canonical.keys()].sort().map(key => canonical.get(key));
   let topology, structure;
   const readTopology = () => topology ??= graphOf(original);
   const readStructureAddress = () => structure ??= structureAddressOf(original);
 
   const conflictsWithSource = (key, term) => types.has(key) && types.get(key) !== isLiteralTerm(term);
+  const identityAt = (key) => {
+    const declarations = identities.get(key);
+    return declarations?.size === 1 ? declarations.values().next().value : null;
+  };
+
+  function identityRoute(root, target) {
+    const possible = new Set();
+    for (const key of [termKey(root), opaqueTermKey(root)]) {
+      const identity = identityAt(key);
+      if (identity === null || !key.isWellFormed()) continue;
+      const { sort, literal } = identity;
+      if (literal === isLiteralTerm(root) && literal === isLiteralTerm(target) &&
+          key === generatorTermKey(target, sort) && key === generatorTermKey(root, sort)) possible.add(key);
+    }
+    if (possible.size !== 1) return null;
+    const key = possible.keys().next().value;
+    return Object.freeze({ root, ...(key !== termKey(root) ? { rootKey: key } : {}), steps: Object.freeze([]) });
+  }
 
   function locate(term) {
     const key = termKey(term);
@@ -240,6 +274,10 @@ function indexProofEdges(atoms, siteBase = false) {
 
   function route(root, target) {
     if (ambiguous) return null;
+    if (siteBase) {
+      const identity = identityRoute(root, target);
+      if (identity !== null) return identity;
+    }
     const start = locate(root), end = locate(target);
     if (!start || !end) return null;
     const { key: rootKey } = start, { key: targetKey } = end;
@@ -247,6 +285,7 @@ function indexProofEdges(atoms, siteBase = false) {
         conflictsWithSource(rootKey, root) || conflictsWithSource(targetKey, target) ||
         (rootKey === targetKey && isLiteralTerm(root) !== isLiteralTerm(target))) return null;
     const from = graphNode(rootKey, start.sort), to = graphNode(targetKey, end.sort);
+    if (siteBase && from === to) return null;
     const index = from === to ? null : readTopology();
     const path = index ? shortestEdges(index, from, distances(index.reverse, to)) : [];
     if (path === null) return null;
@@ -263,6 +302,8 @@ function indexProofEdges(atoms, siteBase = false) {
     const parsed = parsePath(path);
     if (!parsed) return refused("malformed or noncanonical proof path");
     if (ambiguous) return refused("ambiguous structured/literal term identity");
+    if (siteBase && parsed.steps.length === 0)
+      return identityAt(parsed.rootKey) === null ? refused("native site identity requires one declared endpoint sort") : accepted;
     if (siteBase && (sorts.get(parsed.rootKey)?.size > 1 || sorts.get(targetKeyOf(parsed))?.size > 1))
       return refused("ambiguous native site path endpoint sort");
     let current = parsed.rootKey;
@@ -284,7 +325,11 @@ function indexProofEdges(atoms, siteBase = false) {
 
   function addressOfPath(path) {
     if (!walkPath(path).ok) return null;
-    return semanticId({ kind: "semiotic-content.proof-path", version: 1, structure: readStructureAddress(), path });
+    const parsed = parsePath(path);
+    const identity = siteBase && parsed.steps.length === 0 ? identityAt(parsed.rootKey) : null;
+    return semanticId({ kind: "semiotic-content.proof-path", version: 1, structure: readStructureAddress(), path,
+      ...(identity !== null ? { identity } : {}),
+    });
   }
 
   function proveRoute(root, target) {
@@ -325,9 +370,9 @@ function indexProofEdges(atoms, siteBase = false) {
  * per target, while replay uses the admitted hops without searching the graph.
  */
 export function createProofPathIndex(input) {
-  const native = isSiteBase(input);
-  const source = native ? atomsOfStructure(input) : exactCarrier([...input]);
-  const index = indexProofEdges(source, native);
+  const base = isSiteBase(input) ? readSourceRecord(input, "proof path structure") : undefined;
+  const source = base ? atomsOfSiteBase(base) : exactCarrier([...input]);
+  const index = indexProofEdges(source, base);
   return Object.freeze({
     ...index,
     routeOf: (root, target) => index.routeOf(exactCarrier(root), exactCarrier(target)),
