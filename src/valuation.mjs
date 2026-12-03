@@ -11,7 +11,7 @@
 import { cell, cellAt, cellSet, mergeCellSets, triple, tripleKey } from "@red-cup-engineering/signcell";
 import { readSourceRecord } from "@red-cup-engineering/semiotic-content-address-system";
 import { knowledgeLeq } from "@red-cup-engineering/signchain/bilattice";
-import { freeSite, site as siteOf } from "./site.mjs";
+import { admitSite, freeSite, site as siteOf } from "./site.mjs";
 
 /** The cell a valuation carries at a triple: its telling there, or the triple told nothing. */
 export function evidenceAt(valuation, at) {
@@ -38,7 +38,8 @@ export const sameValuation = (left, right) => valuationLeqKnowledge(left, right)
 
 /** Posit a valuation over its site: the presheaf with the valuation as its first trace.
  *  Refuses a valuation carrying a cell outside the site. */
-export function posit(site, valuation) {
+export function posit(input, valuation) {
+  const site = admitSite(input);
   const admitted = cellSet(valuation);
   if (admitted.length > 0) {
     // Membership is the same canonical triple coincidence that constructs a

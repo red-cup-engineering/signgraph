@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cell, knowledgeReading } from "@red-cup-engineering/signcell";
 import { step } from "@red-cup-engineering/signchain/rules";
-import { freeSite, presentSite, site, specializationMorphism, transportRules } from "@red-cup-engineering/signgraph/site";
+import { admitSite, freeSite, presentSite, site, specializationMorphism, transportRules } from "@red-cup-engineering/signgraph/site";
 import { freePresheaf, posit, presentPresheaf } from "@red-cup-engineering/signgraph/valuation";
+import { decodeCanonical, encodeCanonical } from "@red-cup-engineering/semiotic-content-address-system";
 
 function transport(subject, specialized, general = "general") {
   const narrow = cell(subject, specialized, "target", { for: ["sighting"] });
@@ -59,4 +60,31 @@ test("stored sites and presheaves reconstruct only from inert generators", () =>
   assert.throws(() => freeSite(cells), /inert own data/);
   assert.throws(() => freePresheaf(valuation), /inert own data/);
   assert.equal(reads, 0);
+});
+
+
+test("site transport and posit replay the original generators before reading derived fields", () => {
+  const observed = cell(new Uint8Array([5]), "specific", "target", { for: ["observation"] });
+  const target = cell(observed.subject, "general", observed.object);
+  const relation = specializationMorphism("specific", "general");
+  const generated = site([observed, target], [relation]);
+  const stored = decodeCanonical(encodeCanonical(generated));
+
+  assert.equal(admitSite(generated), generated);
+  generated.entities[0][0] = 9;
+  generated.base.subjectProjection[0].codomain[0] = 9;
+  assert.deepEqual(encodeCanonical(generated), encodeCanonical(stored));
+  assert.deepEqual(encodeCanonical(posit(stored, [observed])), encodeCanonical(posit(generated, [observed])));
+  assert.deepEqual(encodeCanonical(transportRules(stored)), encodeCanonical(transportRules(generated)));
+
+  const unrelated = site([observed, target]);
+  const forged = { ...unrelated, base: stored.base };
+  assert.throws(() => transportRules(forged), /differs from its native generators/);
+  assert.throws(() => posit(forged, []), /differs from its native generators/);
+  assert.throws(() => admitSite({ ...stored, entities: [] }), /differs from its native generators/);
+
+  let calls = 0;
+  const lazy = { ...stored, base: { ...stored.base, get specialization() { calls++; return [relation]; } } };
+  assert.throws(() => transportRules(lazy), /inert string-keyed data/);
+  assert.equal(calls, 0);
 });
