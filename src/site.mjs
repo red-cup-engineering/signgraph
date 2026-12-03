@@ -142,15 +142,21 @@ export function freeSite(generators) {
   return site(source.cells, source.specializations);
 }
 
-/** Admit a complete native site by replaying its stored generators. */
-export function admitSite(input) {
+function receiveSite(input, acceptsClosure) {
   if (admittedSites.has(input)) return input;
   const source = readSourceRecord(input, "signgraph site");
   const value = freeSite(source);
-  if (!hasFields(source, Object.keys(value)) || !canonicalEqual(value, assertInertCarrierSource(input)))
-    throw new TypeError("signgraph site: the original site differs from its native generators");
-  return value;
+  if (hasFields(source, Object.keys(value))) {
+    assertInertCarrierSource(input);
+    if (canonicalEqual(value, input)) return value;
+    if (acceptsClosure && canonicalEqual({ ...value, base: closeSpecialization(value.base) }, input))
+      return value;
+  }
+  throw new TypeError("signgraph site: the original site differs from its native generators");
 }
+
+/** Admit a complete native site by replaying its stored generators. */
+export const admitSite = input => receiveSite(input, false);
 
 /** The base with its specialization relation transitively closed.
  * Metrologic supplies the original finite directed reachability algorithm;
@@ -245,7 +251,9 @@ function specializationRuleName(lane, coordinates) {
 /** The rules by which a site's (closed) specializations transport evidence between its cells:
  *  for-evidence up from the specialized predicate to the general one, against-evidence down. */
 export function transportRules(input) {
-  const value = admitSite(input);
+  // Coherence exposes the same site with its derived base already closed.
+  // Replay that closure from the original declarations before using it.
+  const value = receiveSite(input, true);
   const closed = closeSpecialization(value.base);
   // The site's cells indexed once: by triple key (is the general cell in the site?) and by predicate
   // (which cells does an edge's specialized predicate carry?), so the rules cost one pass per edge's

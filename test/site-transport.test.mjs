@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cell, knowledgeReading } from "@red-cup-engineering/signcell";
 import { step } from "@red-cup-engineering/signchain/rules";
-import { admitSite, freeSite, presentSite, site, specializationMorphism, transportRules } from "@red-cup-engineering/signgraph/site";
+import { admitSite, cohere, freeSite, presentSite, site, specializationMorphism, transportRules } from "@red-cup-engineering/signgraph/site";
 import { freePresheaf, posit, presentPresheaf, sameValuation, valuationKnowledgeJoin, valuationLeqKnowledge } from "@red-cup-engineering/signgraph/valuation";
 import { decodeCanonical, encodeCanonical } from "@red-cup-engineering/semiotic-content-address-system";
 
@@ -126,4 +126,24 @@ test("record insertion order does not change transport witnesses on replay", () 
   assert.deepEqual(encodeCanonical(ordered), encodeCanonical(rules));
   assert.deepEqual(encodeCanonical(restored), encodeCanonical(rules));
   assert.deepEqual(encodeCanonical(step(rules, cells)), encodeCanonical(step(restored, cells)));
+});
+
+
+test("transport receives coherent residues only when their closed base replays", () => {
+  const observed = cell("oak", "specific", "target", { for: ["observation"] });
+  const generic = cell("oak", "general", "target");
+  const base = site([observed, generic], [
+    specializationMorphism("specific", "intermediate"),
+    specializationMorphism("intermediate", "general"),
+  ]);
+  const coherent = cohere(base).residue;
+  assert.equal(coherent.base.specialization.length, 3);
+  const expected = encodeCanonical(transportRules(base));
+  assert.deepEqual(encodeCanonical(transportRules(coherent)), expected);
+  assert.deepEqual(encodeCanonical(transportRules(decodeCanonical(encodeCanonical(coherent)))), expected);
+
+  const forged = { ...coherent, base: { ...coherent.base, specialization: [
+    ...coherent.base.specialization, specializationMorphism("general", "specific"),
+  ] } };
+  assert.throws(() => transportRules(forged), /differs from its native generators/);
 });
