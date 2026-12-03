@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   atomsOfStructure, cellOf, closure, createProofPathIndex, pathOf, proofAddress, prove, proves,
-  routeOf, structureOf, termKey, walk,
+  render, routeOf, structureOf, termKey, walk,
 } from "@red-cup-engineering/signgraph/proof-path";
 import { site, specializationMorphism } from "@red-cup-engineering/signgraph/site";
 
@@ -50,9 +50,10 @@ test("native site bases expose all generated proof steps at their SignCell addre
   const source = cellOf({ bytes: new Uint8Array([1, 2]) }, "touches", ["wood", "grain", 3n]);
   const native = site([source]).base;
   const generators = atomsOfStructure(native);
-  const index = createProofPathIndex(generators);
+  const index = createProofPathIndex(native);
   const previous = createProofPathIndex(structureOf([source]));
   assert.equal(index.structureAddress(), previous.structureAddress());
+  assert.equal(index.structureAddress(), createProofPathIndex(generators).structureAddress());
   const converse = cellOf(source.object, source.predicate, source.subject);
   for (const [target, kind] of [
     [source.subject, "subject-projection"],
@@ -69,6 +70,59 @@ test("native site bases expose all generated proof steps at their SignCell addre
     createProofPathIndex(atomsOfStructure(specialization)).prove("form", source.object).path);
   assert.throws(() => atomsOfStructure({ ...native, converse: [{ domain: [1], codomain: [] }] }),
     /requires three coordinates/);
+});
+
+test("a native proof cannot use a projection's entity as a specialization predicate", () => {
+  const source = cellOf("oak", "touches", "wood");
+  const base = site([source], [specializationMorphism("grain", "wood")]).base;
+  const raw = createProofPathIndex(atomsOfStructure(base)).prove(source, "grain");
+  const native = createProofPathIndex(base);
+  assert.equal(raw.ok, true);
+  assert.equal(native.prove(source, "grain").ok, false);
+  assert.deepEqual(native.walk(raw.path), { ok: false, reason: "native site generator sorts do not compose" });
+  assert.equal(native.proofAddress(raw.path), null);
+  assert.equal(pathOf(base, source, "grain"), null);
+  assert.equal(native.prove(source, "oak").ok, true);
+  assert(!native.closure().some(edge => edge.object === "grain" && Array.isArray(edge.predicate)));
+});
+
+test("a triple-shaped entity cannot act as the original SignCell after projection", () => {
+  const native = cellOf("a", "p", "b");
+  const entity = { subject: "a", predicate: "p", object: "b" };
+  const source = cellOf("root", "uses", entity);
+  const base = site([source, native]).base;
+  const raw = createProofPathIndex(atomsOfStructure(base)).prove(source, "b");
+  const index = createProofPathIndex(base);
+  assert.equal(raw.ok, true);
+  assert.equal(index.prove(source, "b").ok, false);
+  assert.equal(index.proofAddress(raw.path), null);
+  assert.equal(index.prove(source, "root").ok, true);
+});
+
+test("stored native generator endpoints must follow their SignCell coordinate moves", () => {
+  const base = site([cellOf("a", "p", "b")]).base;
+  for (const [field, codomain] of [
+    ["subjectProjection", "b"], ["objectProjection", "a"], ["converse", ["b", "other", "a"]],
+  ]) {
+    const forged = { ...base, [field]: [{ ...base[field][0], codomain }] };
+    assert.throws(() => createProofPathIndex(forged), /codomain differs from its SignCell coordinate/);
+  }
+});
+
+test("SignCell-shaped opaque site endpoints retain their original evidence fields", () => {
+  const a = { ...cellOf("a", "p", "b"), for: ["first"] };
+  const b = { ...cellOf("a", "p", "b"), for: ["second"] };
+  const first = cellOf("one", "cites", a), second = cellOf("two", "cites", b);
+  const native = createProofPathIndex(site([first, second]).base);
+  const firstPath = native.prove(first, a), secondPath = native.prove(second, b);
+  assert.equal(firstPath.ok, true);
+  assert.equal(secondPath.ok, true);
+  assert.equal(native.prove(first, b).ok, false);
+  assert.equal(native.prove(second, a).ok, false);
+  for (const path of [firstPath, secondPath]) {
+    assert.equal(render(path.route), path.path);
+    assert.equal(native.proofAddress(path.path), path.address);
+  }
 });
 
 test("an index receives a one-shot source and owns both its input and route readout", () => {
@@ -109,6 +163,15 @@ test("literal and structured aliases cannot earn a route or a replay address", (
   assert.equal(proofAddress(collision, good.path), null);
   assert.equal(prove(collision, "root", structured).ok, false);
   assert.deepEqual(closure(collision), []);
+});
+
+test("cell-to-generator projection retains a literal collision for proof admission", () => {
+  const structured = { label: "node" };
+  const alias = termKey(structured);
+  const source = structureOf([cellOf(structured, "is-a", "root"), cellOf(alias, "is-a", "root")]);
+  const original = createProofPathIndex([specialization("root", structured)]).prove("root", structured);
+  assert.equal(source.length, 2);
+  assert.equal(createProofPathIndex(source).proofAddress(original.path), null);
 });
 
 test("opaque structured endpoints keep fields beyond the SignCell coordinates", () => {
