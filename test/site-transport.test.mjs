@@ -31,3 +31,16 @@ test("existing names remain available to persisted derivations", () => {
   assert.deepEqual(transport(1, "specialized").rules.map(rule => rule.name), names);
   assert.deepEqual(transport(1n, "specialized").rules.map(rule => rule.name), names);
 });
+
+test("byte terms and their JSON-shaped records receive distinct transport names", () => {
+  const bytes = { data: new Uint8Array([1, 2]) };
+  const record = { data: { 0: 1, 1: 2 } };
+  const { rules: byteRules } = transport(bytes, "specialized");
+  const { rules: recordRules } = transport(record, "specialized");
+  assert.equal(new Set([...byteRules, ...recordRules].map(rule => rule.name)).size, 4);
+  assert.deepEqual(
+    transport({ data: new Uint8Array([1, 2]) }, "specialized").rules.map(rule => rule.name),
+    byteRules.map(rule => rule.name),
+  );
+  assert.equal(recordRules[0].name, 'specialization-for:[{"data":{"0":1,"1":2}},"specialized","general","target"]');
+});

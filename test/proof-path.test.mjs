@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  cellOf, closure, createProofPathIndex, proofAddress, prove, proves, routeOf, structureOf, termKey, walk,
+  atomsOfStructure, cellOf, closure, createProofPathIndex, pathOf, proofAddress, prove, proves,
+  routeOf, structureOf, termKey, walk,
 } from "@red-cup-engineering/signgraph/proof-path";
+import { site, specializationMorphism } from "@red-cup-engineering/signgraph/site";
 
 const specialization = (subject, object) => ({ subject, predicate: "specialization", object });
 const hierarchy = structureOf([
@@ -44,6 +46,31 @@ test("cell-derived endpoint projection preserves the original SignCell address",
   assert.equal(index.walk(result.path).ok, true);
 });
 
+test("native site bases expose all generated proof steps at their SignCell addresses", () => {
+  const source = cellOf({ bytes: new Uint8Array([1, 2]) }, "touches", ["wood", "grain", 3n]);
+  const native = site([source]).base;
+  const generators = atomsOfStructure(native);
+  const index = createProofPathIndex(generators);
+  const previous = createProofPathIndex(structureOf([source]));
+  assert.equal(index.structureAddress(), previous.structureAddress());
+  const converse = cellOf(source.object, source.predicate, source.subject);
+  for (const [target, kind] of [
+    [source.subject, "subject-projection"],
+    [source.object, "object-projection"],
+    [converse, "converse"],
+  ]) {
+    const route = index.prove(source, target);
+    assert.deepEqual(route.generators, [kind]);
+    assert.equal(route.address, previous.prove(source, target).address);
+    assert.equal(pathOf(native, source, target), route.path);
+  }
+  const specialization = site([], [specializationMorphism(source.object, "form")]).base;
+  assert.equal(pathOf(specialization, "form", source.object),
+    createProofPathIndex(atomsOfStructure(specialization)).prove("form", source.object).path);
+  assert.throws(() => atomsOfStructure({ ...native, converse: [{ domain: [1], codomain: [] }] }),
+    /requires three coordinates/);
+});
+
 test("an index receives a one-shot source and owns both its input and route readout", () => {
   const leaf = { label: "original", bytes: new Uint8Array([1, 2]) };
   const root = { label: "root" };
@@ -82,6 +109,15 @@ test("literal and structured aliases cannot earn a route or a replay address", (
   assert.equal(proofAddress(collision, good.path), null);
   assert.equal(prove(collision, "root", structured).ok, false);
   assert.deepEqual(closure(collision), []);
+});
+
+test("opaque structured endpoints keep fields beyond the SignCell coordinates", () => {
+  const original = { subject: "s", predicate: "p", object: "o", label: "original" };
+  const other = { ...original, label: "unrelated" };
+  const graph = createProofPathIndex([specialization("root", original)]);
+  assert.notEqual(termKey(original), termKey(other));
+  assert.equal(graph.prove("root", original).ok, true);
+  assert.equal(graph.prove("root", other).ok, false);
 });
 
 test("closure retains nonempty cycles and deterministic generator order", () => {
