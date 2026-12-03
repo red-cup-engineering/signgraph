@@ -3,8 +3,32 @@ import test from "node:test";
 import { cell, knowledgeReading } from "@red-cup-engineering/signcell";
 import { step } from "@red-cup-engineering/signchain/rules";
 import { admitSite, cohere, freeSite, presentSite, site, specializationMorphism, transportRules } from "@red-cup-engineering/signgraph/site";
-import { freePresheaf, posit, presentPresheaf, sameValuation, valuationKnowledgeJoin, valuationLeqKnowledge } from "@red-cup-engineering/signgraph/valuation";
+import { admitPresheaf, freePresheaf, lastValuation, posit, presentPresheaf, sameValuation, valuationKnowledgeJoin, valuationLeqKnowledge, withTrace } from "@red-cup-engineering/signgraph/valuation";
 import { decodeCanonical, encodeCanonical } from "@red-cup-engineering/semiotic-content-address-system";
+
+test("native and decoded presheaves admit every historical trace over their site", () => {
+  const seed = cell(new Uint8Array([17]), "observed", 9_007_199_254_740_993n);
+  const latest = cell(seed.subject, seed.predicate, seed.object, { for: ["observation"] });
+  const initial = posit(site([seed]), [seed]);
+  const native = withTrace(initial, [latest]);
+  const detached = decodeCanonical(encodeCanonical(native));
+  assert.equal(admitPresheaf(native), native);
+  assert.deepEqual(encodeCanonical(admitPresheaf(detached)), encodeCanonical(native));
+  assert.equal(knowledgeReading(lastValuation(detached)[0]), "potential");
+  assert.deepEqual(encodeCanonical(presentPresheaf(detached)), encodeCanonical(presentPresheaf(initial)));
+
+  const foreign = cell({ 0: 17 }, seed.predicate, seed.object);
+  const forged = { ...detached, traces: [[foreign], ...detached.traces.slice(1)] };
+  for (const read of [admitPresheaf, lastValuation, presentPresheaf, value => withTrace(value, [latest])]) {
+    assert.throws(() => read(forged), /outside its site/);
+  }
+
+  let reads = 0;
+  const traces = [...detached.traces];
+  Object.defineProperty(traces, "0", { get() { reads++; return []; } });
+  assert.throws(() => withTrace({ ...detached, traces }, [latest]), /inert own data/);
+  assert.equal(reads, 0);
+});
 
 function transport(subject, specialized, general = "general") {
   const narrow = cell(subject, specialized, "target", { for: ["sighting"] });
