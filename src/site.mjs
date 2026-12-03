@@ -132,7 +132,10 @@ export const utteranceSite = (token, claim) => site(generatedCells([token], [cla
 /** A site's generators, its stored presentation: cells and specializations only. */
 export const presentSite = (value) => Object.freeze({ kind: "signgraph.site", cells: value.cells, specializations: value.specializations });
 /** The full site back from its generators. */
-export const freeSite = (generators) => site(generators.cells, generators.specializations);
+export function freeSite(generators) {
+  const source = readSourceRecord(generators, "signgraph site generators");
+  return site(source.cells, source.specializations);
+}
 
 /** The base with its specialization relation transitively closed.
  * Metrologic supplies the original finite directed reachability algorithm;
