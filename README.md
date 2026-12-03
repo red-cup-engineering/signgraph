@@ -46,6 +46,9 @@ A native site's base supplies generators directly to
 original SignCell addresses. An empty path is an identity proof only when the
 base declares the endpoint through an object or a generator at one sort. The
 identity address commits to that endpoint's sort and representation.
+A path with hops takes its endpoint sorts from the first and last generator.
+For example, a projection can end at an entity whose name also names a
+specialization predicate. Those two generators do not compose at that name.
 A separate reader over the same generator structure can `walk(path)` or
 `proofAddress(path)` to verify the hops and reproduce the v1 address.
 When a structured endpoint and a literal share the same path key, the reader

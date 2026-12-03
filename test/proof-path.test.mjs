@@ -83,6 +83,12 @@ test("a native proof cannot use a projection's entity as a specialization predic
   assert.equal(native.proofAddress(raw.path), null);
   assert.equal(pathOf(base, source, "grain"), null);
   assert.equal(native.prove(source, "oak").ok, true);
+  const projection = native.prove(source, "wood");
+  assert.deepEqual(projection.generators, ["object-projection"]);
+  assert.equal(native.proofAddress(projection.path), projection.address);
+  const specialization = native.prove("wood", "grain");
+  assert.deepEqual(specialization.generators, ["specialization"]);
+  assert.equal(native.proofAddress(specialization.path), specialization.address);
   assert(!native.closure().some(edge => edge.object === "grain" && Array.isArray(edge.predicate)));
 });
 
