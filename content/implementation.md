@@ -30,6 +30,37 @@ A Port is a frozen presentation value with a finite set of admitted kinds and sy
 
 Core work systematizes structural admission and normalizes duplicate query paths. Port composition architecturalizes the first missing channel effect. The Operations Graph and Software Inventory consumers move to Computer Text Content for DOT or Mermaid rendering using the Metrologic graph projection. The roadmap receives the graph schema from Typed Content.
 
+## Performed cellular covers and exact cellular cochains
+
+The bounded `signgraph.mark-incidence.performed-cellular-cover` operation
+takes an original Articulating, a target kinematic point, and explicit
+patches. Supply each patch's `pointIndex`, `coveredClaimIndices`, and
+`selectedClaimIndices` separately. A patch may name only its original
+occurrence pairs. Its locus must be the target or have a generated forward
+endpoint-sequencing arrow into the target, even when its covered domain is
+empty. An empty admitted chart covers nothing. Equal observed claim addresses
+do not identify original occurrence pairs.
+
+Overlap agreement means agreement on selected membership for the same
+original pair. A complete, agreeing cover returns a conditional section.
+An incomplete cover returns the uncovered pairs; disagreement returns the
+original pair and opposing selections. Neither creates a global section.
+This readout does not move source performances backwards, settle FOUR
+evidence, create a permission, or establish analytic sheafification. The
+`kinematic-section-descent` operation is a separate construction: it chooses
+one original pair per point of a source-generated upper region and checks
+coherence on comparable points, rather than selecting a subset inside one
+target fiber.
+
+The [cellular sheaf complex](../src/cellular-sheaf-complex.mjs) consumes
+supplied oriented cellular incidence with exact rational stalk maps. It checks
+the differential composition before computing cohomology dimensions. Matrix
+Market exports all-integral operators exactly. If an operator has a nonintegral
+coefficient, the exchange uses the real field and rounds entries to binary64;
+unrepresentable values are refused. Exact cohomology stays with
+the native operators. This is not a derivation of cellular incidence from a
+performed cover or an assertion that installed consumers use this exchange.
+
 ## Receiving record
 
 - An Acorn inventory of the starting working package found 36 runtime modules, 128 static imports, 350 top-level functions, zero classes, and no internal import cycle. The candidate has 35 modules, 126 static imports, 359 top-level functions, zero classes, and no internal import cycle. All five direct runtime dependencies are Group packages.

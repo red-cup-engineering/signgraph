@@ -939,6 +939,13 @@ export function readPerformedSemioverseFiber(shadow, pointIndex) {
   });
 }
 
+function requirePerformedKinematicArrow(shadow, fromPointIndex, toPointIndex) {
+  if (fromPointIndex !== toPointIndex &&
+      !shadow.kinematic.sequencing.some(edge =>
+        edge.parent === fromPointIndex && edge.child === toPointIndex))
+    throw new TypeError("Semioverse transport requires original kinematic endpoint sequencing");
+}
+
 /** Unique forward lift of a SAME source pair along K(C) sequencing.
  * Equality is the kinematic identity. No unproved backwards restriction
  * is allowed: the future original performance is absent from its past.
@@ -952,11 +959,7 @@ export function transportPerformedSemioverseClaim(shadow, fromPointIndex, toPoin
   const claim = shadow.semioverse.claimEntries[claimIndex];
   if (!from.entries.includes(claim))
     throw new TypeError("Semioverse transport cannot backdate a source-performed claim");
-  const precedes = fromPointIndex === toPointIndex ||
-    shadow.kinematic.sequencing.some(edge =>
-      edge.parent === fromPointIndex && edge.child === toPointIndex);
-  if (!precedes)
-    throw new TypeError("Semioverse transport requires original kinematic endpoint sequencing");
+  requirePerformedKinematicArrow(shadow, fromPointIndex, toPointIndex);
   if (!target.entries.includes(claim))
     throw new TypeError("Semioverse kinematic transport lost the original performed occurrence");
   return freeze({
@@ -1003,8 +1006,8 @@ export function readPerformedCellularCover(shadow, targetPointIndex, localPatche
        patch.selectedClaimIndices.length>patch.coveredClaimIndices.length)
       throw new TypeError("L-Space cellular patch requires real covered occurrence pairs separately from its selected ones");
     const original=readPerformedSemioverseFiber(shadow,patch.pointIndex);
-    // No caller-supplied cover relation: the actual generated kinematic arrow
-    // must exist; source forward transport of EVERY local occurrence is read.
+    // The chart itself needs a forward arrow, even when its domain is empty.
+    requirePerformedKinematicArrow(shadow, patch.pointIndex, targetPointIndex);
     // A local chart covers a chosen source-qualified part of its earned
     // fiber, NOT the entire fiber just because one locus was named. Without
     // this separate domain, every complete cover would require the target
@@ -1015,7 +1018,8 @@ export function readPerformedCellularCover(shadow, targetPointIndex, localPatche
       if(!Number.isSafeInteger(index)||index<0||!sourceIds.has(index)||seen.has(index))
         throw new TypeError("L-Space cellular domain must name distinct real performed source pairs");
       seen.add(index);
-      transportPerformedSemioverseClaim(shadow,patch.pointIndex,targetPointIndex,index);
+      if (!byIndex.has(String(index)))
+        throw new TypeError("Semioverse kinematic transport lost the original performed occurrence");
     }
     const chosen=new Set();
     for(const index of patch.selectedClaimIndices){
